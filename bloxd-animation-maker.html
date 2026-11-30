@@ -25,7 +25,7 @@ button:disabled{opacity:.4;cursor:not-allowed}#prev{background:transparent;color
 <label><input type="checkbox" id="vert"> Vertical (YouTube Shorts 1080×1920)</label>
 <p id="st">Drop your anim.py first.</p>
 <canvas id="c" width="1280" height="720"></canvas>
-<div class="bar"><button id="pp" disabled>▶ Play</button><input type="range" id="seek" min="0" max="1000" value="0" disabled><span id="tm">0:00 / 0:12</span></div>
+<div class="bar"><button id="pp" disabled>▶ Play</button><input type="range" id="seek" min="0" max="1000" value="0" disabled><span id="tm">0:00 / 0:08</span></div>
 <div id="looks"></div>
 <div class="row"><button id="rec" disabled>Record video (no sound)</button><a id="dl" hidden>Download video</a></div>
 </main>
@@ -33,7 +33,7 @@ button:disabled{opacity:.4;cursor:not-allowed}#prev{background:transparent;color
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 let REQ=[],S={},S0={},pyOk=false;
-const DEF={duration:12.5,vertical:false,hi_start:.85,jump_start:2.7,jump_end:3.5,jump_height:1.6,wave_start:3.95,wave_end:6.2,flip_start:6.9,flip_end:7.8,flip_height:1.5,bow_start:8.45,bow_down:.9,bow_hold:1.1,bow_up:.9,bow_angle:50,camera_start:null,camera_end:null,fov:null,camera_follow:.35,brightness:1.08,saturation:1.22,warmth:1,bloom:.4,vignette:.1};
+const DEF={duration:8,vertical:false,camera_start:null,camera_end:null,fov:null,camera_follow:.35,brightness:1.08,saturation:1.22,warmth:1,bloom:.4,vignette:.1};
 const $=id=>document.getElementById(id),files={},st=m=>$('st').textContent=m;
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('bloxd-anim',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 async function dbSet(k,v){try{(await idb()).transaction('f','readwrite').objectStore('f').put(v,k)}catch(e){}}
@@ -54,33 +54,145 @@ function parsePy(src){const notes=[],mS=src.match(/SETTINGS\s*=\s*json\.loads\(\
  while(m=re.exec(src)){const ex=(m[3].match(/['"](\.[a-z0-9]+)['"]/gi)||[]).map(x=>x.replace(/['"]/g,''));reqs.push([m[1],m[2],ex.join(',')||'*'])}
  if(!reqs.length){const seen={};(src.match(/['"][\w .-]+\.(?:glb|gltf|png|jpg|jpeg)['"]/gi)||[]).forEach(x=>{const n=x.slice(1,-1);if(!seen[n]){seen[n]=1;reqs.push([n.replace(/\W+/g,'_'),n,'.'+n.split('.').pop()])}});
   if(reqs.length)notes.push('No REQUIREMENTS list found, so it asks for the files named in the script.')}
- notes.push('This page cannot run Python: it uses the files and settings from your script with its own built-in animation.');
+ 
  return{cfg:Object.assign({},DEF,cfg),reqs,notes}}
-function loadPy(src,name){const r=parsePy(src);REQ=r.reqs;S=r.cfg;S0=Object.assign({},S);built=null;pyOk=true;syncLooks();$('vert').checked=!!S.vertical;
+function loadPy(src,name){const r=parsePy(src);REQ=r.reqs;S=r.cfg;S0=Object.assign({},S);built=null;pyOk=true;POSEFN=null;try{POSEFN=pyPose(src);[0,S.duration/2,S.duration].forEach(t=>POSEFN(t));r.notes.push('The animation is the def pose(t) from your script, converted to JavaScript.')}catch(er){POSEFN=null;r.notes.push('Could not convert def pose(t) from your script: '+er.message+'.')}syncLooks();$('vert').checked=!!S.vertical;
  const e=$('d__py');e.classList.add('ok');e.querySelector('small').textContent='✓ '+name;for(const k in files)delete files[k];buildDrops();
  $('info').textContent=(REQ.length?'This script needs '+REQ.length+' file(s): '+REQ.map(q=>q[1]).join(' · ')+'. ':'This script lists no files (built-in defaults are used). ')+r.notes.join(' ');refresh()}
 mkDrop($('pydrop'),'_py','Your anim.py (any version)','.py',async(f,save)=>{if(save)dbSet('_py',f);loadPy(await f.text(),f.name)});
 
 const cl=x=>Math.max(0,Math.min(1,x)),seg=(t,a,b)=>cl((t-a)/(b-a)),sm=x=>{x=cl(x);return x*x*(3-2*x)},D=Math.PI/180;
-const kf=(t,k)=>{if(t<=k[0][0])return k[0][1];for(let i=0;i<k.length-1;i++){const[a,x]=k[i],[b,y]=k[i+1];if(t<=b)return x+(y-x)*sm((t-a)/(b-a))}return k[k.length-1][1]};
-function pose(t){const{hi_start:HI,jump_start:JS,jump_end:JE,jump_height:JH,wave_start:WS,wave_end:WE,flip_start:BS,flip_end:BE,flip_height:BH,bow_start:BW,bow_down:BD,bow_hold:BHD,bow_up:BU,bow_angle:BA}=S;const p={y:0,sy:1,nod:0,aLz:2,aRz:-2,aLx:0,aRx:0,aRy:0,lL:0,lR:0,flip:0,bow:0};
- const u=seg(t,HI,HI+.8);p.nod=u>0&&u<1?11*Math.abs(Math.sin(2*Math.PI*u)):0;
- const c=sm(seg(t,JS-.35,JS)),uj=seg(t,JS,JE),l=seg(t,JE,JE+.4),zu=sm(seg(t,JS-.02,JS+.25));
- if(t<JS)p.sy=1-.14*c;else if(t<JE){p.sy=.86+.14*sm(seg(t,JS,JS+.15))+.07*Math.sin(Math.PI*uj);p.y=JH*4*uj*(1-uj)}else p.sy=1-.16*Math.sin(Math.PI*l)*(1-.3*l);
- const zj=150*zu*(1-sm(seg(t,JE,JE+.35)));p.aLx=p.aRx=30*c*(1-zu);p.aLz=2+zj;p.aRz=-(2+zj);
- const tk=uj>0&&uj<1?Math.pow(Math.sin(Math.PI*uj),.7):0;p.lL=-28*tk;p.lR=12*tk;
- const wv=sm(seg(t,WS,WS+.35))*(1-sm(seg(t,WE,WE+.35)));
- p.aRz+=-((142+24*Math.sin(2*Math.PI*2*(t-WS-.35))*sm(seg(t,WS+.35,WS+.55)))-2)*wv;p.aRx+=-8*wv;
- // backflip (backwards, in place): crouch -> launch -> tuck -> open up -> land
- const fx=seg(t,BS,BE),fc=sm(seg(t,BS-.35,BS)),fl=seg(t,BE,BE+.4);let sy2;
- if(t<BS)sy2=1-.14*fc;else if(t<BE){sy2=.86+.14*sm(seg(t,BS,BS+.15))+.05*Math.sin(Math.PI*fx);p.y+=BH*4*fx*(1-fx);p.flip=-360*(.3*sm(fx)+.7*fx)}else{sy2=1-.16*Math.sin(Math.PI*fl)*(1-.3*fl);p.flip=-360}
- p.sy*=sy2;
- const arm=kf(t,[[BS-.35,0],[BS-.02,30],[BS+.2,-150],[BS+.42,-65],[BE-.2,-65],[BE+.1,0]]);p.aLx+=arm;p.aRx+=arm;
- const ft=sm(seg(t,BS+.12,BS+.38))*(1-sm(seg(t,BE-.25,BE-.02)));p.lL+=-75*ft;p.lR+=-75*ft;
- // knight bow: right fist across the chest, left hand behind the back, bend at the waist
- const bw=sm(seg(t,BW,BW+BD))*(1-sm(seg(t,BW+BD+BHD,BW+BD+BHD+BU)));
- p.bow=BA*bw;p.nod+=12*bw;p.aRx+=-82*bw;p.aRy=68*bw;p.aLx+=12*bw;p.aLz-=8*bw;
- p.sy*=1+.004*Math.sin(2*Math.PI*t/2.6);p.sx=1/Math.sqrt(p.sy);return p}
+let POSEFN=null;
+const POSE0={y:0,sy:1,sx:1,nod:0,aLz:2,aRz:-2,aLx:0,aRx:0,lL:0,lR:0};
+function pose(t){return Object.assign({},POSE0,POSEFN&&POSEFN(t))}
+
+const CFGP=new Proxy({},{get:(o,k)=>k==='get'?((a,d)=>a in S?S[a]:d):S[k]});
+const PY_RES=new Set('var let const new function this typeof void delete default switch case break continue do while for class enum null true false undefined NaN Infinity arguments eval static yield await super extends export import in instanceof try catch finally throw with debugger interface package private protected public implements'.split(' '));
+const PY_KW=new Set('and or not if else elif in is for while def return lambda pass import from as class try except finally with yield global nonlocal del assert raise break continue async await'.split(' '));
+const PY_BAD=new Set('def class for while import from global nonlocal del assert raise try with lambda yield break continue async await'.split(' '));
+const PY_FN=Object.assign(Object.create(null),{abs:'Math.abs',min:'Math.min',max:'Math.max',pow:'Math.pow',int:'Math.trunc',float:'Number'});
+const PY_MATH=new Set('sin cos tan asin acos atan atan2 sinh cosh tanh exp sqrt floor ceil hypot pow trunc log10 log2'.split(' '));
+const pyId=n=>PY_RES.has(n)?'$'+n:n;
+const pyStr=s=>s.slice(1,-1).replace(/\\(.)/g,(m,c)=>({n:'\n',t:'\t'}[c]??c));
+function pyMath(n){if(n==='pi')return'Math.PI';if(n==='e')return'Math.E';if(n==='tau')return'(2*Math.PI)';if(n==='inf')return'Infinity';
+ if(n==='radians')return'_rad';if(n==='degrees')return'_deg';if(n==='log')return'_log';if(n==='fabs')return'Math.abs';
+ if(PY_MATH.has(n))return'Math.'+n;throw new Error('math.'+n+' is not supported')}
+function pyMask(src){let o='',i=0;const n=src.length;
+ while(i<n){const c=src[i],t3=src.substr(i,3);
+  if(t3==="'''"||t3==='"""'){const j=src.indexOf(t3,i+3);if(j<0)throw new Error('unterminated triple-quoted string');o+='""';i=j+3}
+  else if(c==="'"||c==='"'){let j=i+1;while(j<n&&src[j]!==c&&src[j]!=='\n'){if(src[j]==='\\')j++;j++}o+=src.slice(i,j+1);i=j+1}
+  else if(c==='#'){while(i<n&&src[i]!=='\n')i++}
+  else{o+=c;i++}}
+ return o}
+function pyDepth(s){let d=0,q='';for(let i=0;i<s.length;i++){const c=s[i];if(q){if(c==='\\')i++;else if(c===q)q=''}else if(c==="'"||c==='"')q=c;else if('([{'.includes(c))d++;else if(')]}'.includes(c))d--}return d}
+function pySplit(s,ch){const o=[];let d=0,q='',a=0;for(let i=0;i<s.length;i++){const c=s[i];if(q){if(c==='\\')i++;else if(c===q)q=''}else if(c==="'"||c==='"')q=c;else if('([{'.includes(c))d++;else if(')]}'.includes(c))d--;else if(c===ch&&!d){o.push(s.slice(a,i));a=i+1}}o.push(s.slice(a));return o.map(x=>x.trim()).filter(Boolean)}
+function pyColon(s){let d=0,q='';for(let i=0;i<s.length;i++){const c=s[i];if(q){if(c==='\\')i++;else if(c===q)q=''}else if(c==="'"||c==='"')q=c;else if('([{'.includes(c))d++;else if(')]}'.includes(c))d--;else if(c===':'&&!d)return i}return-1}
+function pyLines(src){const out=[];let buf='',ind=0,dep=0;
+ for(const ln of pyMask(src).split('\n')){const tx=ln.trim();
+  if(!buf){if(!tx)continue;ind=ln.match(/^[ \t]*/)[0].replace(/\t/g,'    ').length}
+  buf+=(buf?' ':'')+tx;dep+=pyDepth(tx);
+  if(buf.endsWith('\\')){buf=buf.slice(0,-1);continue}
+  if(dep>0)continue;
+  out.push({ind,tx:buf});buf='';dep=0}
+ return out}
+function pyDefs(L){const D=Object.create(null);
+ for(let i=0;i<L.length;i++){const m=!L[i].ind&&L[i].tx.match(/^def\s+([A-Za-z_]\w*)\s*\(([^()]*)\)\s*(?:->[^:]*)?:([\s\S]*)$/);if(!m)continue;
+  const body=[];pySplit(m[3],';').forEach(s=>body.push({ind:1,tx:s}));
+  while(i+1<L.length&&L[i+1].ind>0)body.push(L[++i]);
+  D[m[1]]={params:m[2],body}}
+ return D}
+function pyTok(s){const t=[],re=/\s+|((?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?)|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")|([A-Za-z_]\w*)|(\*\*=|\/\/=|\*\*|\/\/|<=|>=|==|!=|[+\-*\/%]=|[-+*\/%<>()\[\]{},:.=])/y;
+ let i=0;while(i<s.length){re.lastIndex=i;const m=re.exec(s);if(!m)throw new Error('cannot read "'+s.slice(i,i+12)+'"');i=re.lastIndex;
+  if(m[1]!==undefined)t.push({k:'num',v:m[1].replace(/_/g,'')});else if(m[2]!==undefined)t.push({k:'str',v:m[2]});else if(m[3]!==undefined)t.push({k:'name',v:m[3]});else if(m[4]!==undefined)t.push({k:'op',v:m[4]})}
+ return t}
+function pyExpr(tok,cx,tuple){let p=0;
+ const op=v=>p<tok.length&&tok[p].k==='op'&&tok[p].v===v,kw=v=>p<tok.length&&tok[p].k==='name'&&tok[p].v===v,
+  need=v=>{if(!op(v))throw new Error('expected "'+v+'"');p++};
+ function tern(){const a=lor();if(kw('if')){p++;const c=lor();if(!kw('else'))throw new Error('expected "else"');p++;return'(('+c+')?('+a+'):('+tern()+'))'}return a}
+ function lor(){let a=land();while(kw('or')){p++;a='('+a+'||'+land()+')'}return a}
+ function land(){let a=lnot();while(kw('and')){p++;a='('+a+'&&'+lnot()+')'}return a}
+ function lnot(){if(kw('not')){p++;return'(!'+lnot()+')'}return cmp()}
+ function cmp(){const xs=[add()],os=[];
+  while(p<tok.length&&tok[p].k==='op'&&['<','>','<=','>=','==','!='].includes(tok[p].v)){const v=tok[p++].v;os.push(v==='=='?'===':v==='!='?'!==':v);xs.push(add())}
+  return os.length?'('+os.map((o,i)=>'('+xs[i]+o+xs[i+1]+')').join('&&')+')':xs[0]}
+ function add(){let a=mul();for(;;){if(op('+')){p++;a='('+a+'+'+mul()+')'}else if(op('-')){p++;a='('+a+'-'+mul()+')'}else return a}}
+ function mul(){let a=un();for(;;){if(op('*')){p++;a='('+a+'*'+un()+')'}else if(op('/')){p++;a='('+a+'/'+un()+')'}else if(op('\x2f\x2f')){p++;a='Math.floor('+a+'/'+un()+')'}else if(op('%')){p++;a='_mod('+a+','+un()+')'}else return a}}
+ function un(){if(op('-')){p++;return'(-'+un()+')'}if(op('+')){p++;return'(+'+un()+')'}return pw()}
+ function pw(){const a=prim();if(op('**')){p++;return'Math.pow('+a+','+un()+')'}return a}
+ function prim(){const t=tok[p++];if(!t)throw new Error('the line ends too early');let a,k='val',nm='';
+  if(t.k==='num')a=t.v;
+  else if(t.k==='str')a=JSON.stringify(pyStr(t.v));
+  else if(t.k==='name'){const v=t.v;
+   if(v==='True')a='true';else if(v==='False')a='false';else if(v==='None')a='null';
+   else if(PY_KW.has(v))throw new Error('unexpected "'+v+'"');
+   else{k=v==='math'?'math':'name';nm=v;a=pyId(v)}}
+  else if(t.v==='('){if(op(')')){p++;a='[]'}else{const e=tern();if(op(',')){const xs=[e];while(op(',')){p++;if(op(')'))break;xs.push(tern())}need(')');a='['+xs.join(',')+']'}else{need(')');a='('+e+')'}}}
+  else if(t.v==='['){const xs=[];while(!op(']')){xs.push(tern());if(op(','))p++;else break}need(']');a='['+xs.join(',')+']'}
+  else if(t.v==='{'){const xs=[];while(!op('}')){const kk=tern();need(':');xs.push('['+kk+']:'+tern());if(op(','))p++;else break}need('}');a='({'+xs.join(',')+'})'}
+  else throw new Error('unexpected "'+t.v+'"');
+  if(k==='name'&&!op('('))cx.used.add(nm);
+  if(k==='math'&&!op('.'))throw new Error('"math" can only be used as math.something');
+  for(;;){
+   if(op('.')){p++;const m=tok[p++];if(!m||m.k!=='name')throw new Error('expected a name after "."');
+    if(k==='math'){a=pyMath(m.v);k='val'}else{a=a+'.'+m.v;k='val'}}
+   else if(op('(')){p++;
+    if(k==='name'&&nm==='dict'){const kv=[];while(!op(')')){const q=tok[p++],e=tok[p++];if(!q||q.k!=='name'||!e||e.v!=='=')throw new Error('dict(...) needs name=value pairs');kv.push(JSON.stringify(q.v)+':'+tern());if(op(','))p++;else break}need(')');a='({'+kv.join(',')+'})'}
+    else{const xs=[];while(!op(')')){xs.push(tern());if(op(','))p++;else break}need(')');
+     if(k==='name'){cx.calls.add(nm);a=(PY_FN[nm]||pyId(nm))+'('+xs.join(',')+')'}else a=a+'('+xs.join(',')+')'}
+    k='val'}
+   else if(op('[')){p++;const i=tern();if(op(':'))throw new Error('slices are not supported');need(']');a=a+'['+i+']';k='val'}
+   else break}
+  return a}
+ const xs=[tern()];let tr=false;
+ if(tuple)while(op(',')){p++;tr=true;if(p>=tok.length)break;xs.push(tern())}
+ if(p<tok.length)throw new Error('unexpected "'+tok[p].v+'"');
+ return xs.length>1||tr?'['+xs.join(',')+']':xs[0]}
+function pyTarget(sg,cx){const parts=[];let d=0,a=0;
+ sg.forEach((t,i)=>{if(t.k==='op'){if('([{'.includes(t.v))d++;else if(')]}'.includes(t.v))d--;else if(t.v===','&&!d){parts.push(sg.slice(a,i));a=i+1}}});parts.push(sg.slice(a));
+ const one=q=>{if(!q.length)throw new Error('bad assignment target');if(q.length===1&&q[0].k==='name'){if(PY_KW.has(q[0].v))throw new Error('bad assignment target');cx.locals.add(q[0].v);return pyId(q[0].v)}return pyExpr(q,cx,false)};
+ const r=parts.map(one);return r.length>1?'['+r.join(',')+']':r[0]}
+function pyStmt(tx,cx){const tok=pyTok(tx);if(!tok.length)return'';const f=tok[0];
+ if(f.k==='str'&&tok.length===1)return'';
+ if(f.k==='name'){if(f.v==='pass')return'';
+  if(f.v==='return')return tok.length===1?'return;':'return '+pyExpr(tok.slice(1),cx,true)+';';
+  if(PY_BAD.has(f.v))throw new Error('"'+f.v+'" is not supported inside pose(t)')}
+ let d=0,aug=-1;const eq=[];
+ tok.forEach((t,i)=>{if(t.k!=='op')return;if('([{'.includes(t.v))d++;else if(')]}'.includes(t.v))d--;else if(!d){if(t.v==='=')eq.push(i);else if(aug<0&&/^(\*\*|\/\/|[+\-*\/%])=$/.test(t.v))aug=i}});
+ if(eq.length){const sg=[];let a=0;eq.forEach(i=>{sg.push(tok.slice(a,i));a=i+1});sg.push(tok.slice(a));
+  const val=pyExpr(sg.pop(),cx,true);return sg.map(s=>pyTarget(s,cx)).join('=')+'='+val+';'}
+ if(aug>=0){const tg=pyExpr(tok.slice(0,aug),cx,false),val=pyExpr(tok.slice(aug+1),cx,true),o=tok[aug].v.slice(0,-1);
+  if(o==='\x2f\x2f')return tg+'=Math.floor('+tg+'/('+val+'));';if(o==='%')return tg+'=_mod('+tg+',('+val+'));';if(o==='**')return tg+'=Math.pow('+tg+',('+val+'));';
+  return tg+o+'=('+val+');'}
+ return pyExpr(tok,cx,true)+';'}
+function pyExpand(L){const o=[];
+ for(const{ind,tx}of L){
+  if(/^(if|elif|else|for|while|try|except|finally|with|class)\b/.test(tx)){const c=pyColon(tx);if(c<0)throw new Error('missing ":" in "'+tx+'"');
+   o.push({ind,tx:tx.slice(0,c+1).trim()});pySplit(tx.slice(c+1),';').forEach(s=>o.push({ind:ind+1,tx:s}))}
+  else pySplit(tx,';').forEach(s=>o.push({ind,tx:s}))}
+ return o}
+function pyChild(L,i,ind,cx){if(i>=L.length||L[i].ind<=ind)return['',i];return pyBlock(L,i,L[i].ind,cx)}
+function pyBlock(L,i,ind,cx){let o='';
+ while(i<L.length&&L[i].ind>=ind){const tx=L[i].tx;let m;
+  if(L[i].ind>ind)throw new Error('unexpected indent before "'+tx+'"');
+  if(m=tx.match(/^if\b([\s\S]*):$/)){
+   let js='if('+pyExpr(pyTok(m[1]),cx,false)+')',r;i++;r=pyChild(L,i,ind,cx);js+='{'+r[0]+'}';i=r[1];
+   while(i<L.length&&L[i].ind===ind&&(m=L[i].tx.match(/^elif\b([\s\S]*):$/))){js+='else if('+pyExpr(pyTok(m[1]),cx,false)+')';i++;r=pyChild(L,i,ind,cx);js+='{'+r[0]+'}';i=r[1]}
+   if(i<L.length&&L[i].ind===ind&&/^else\s*:$/.test(L[i].tx)){i++;r=pyChild(L,i,ind,cx);js+='else{'+r[0]+'}';i=r[1]}
+   o+=js+'\n'}
+  else if(/^(elif|else|for|while|try|except|finally|with|class)\b/.test(tx))throw new Error('"'+tx.split(/[\s:]/)[0]+'" is not supported inside pose(t)');
+  else{o+=pyStmt(tx,cx)+'\n';i++}}
+ return[o,i]}
+function pyFunc(name,d){const cx={used:new Set(),calls:new Set(),locals:new Set()},ps=new Set(),pl=[];
+ pySplit(d.params,',').forEach(s=>{const m=s.match(/^([A-Za-z_]\w*)\s*(?::[^=]+)?(?:=([\s\S]+))?$/);if(!m)throw new Error('cannot read the argument "'+s+'"');ps.add(m[1]);pl.push(pyId(m[1])+(m[2]?'='+pyExpr(pyTok(m[2]),cx,false):''))});
+ const L=pyExpand(d.body),js=L.length?pyBlock(L,0,L[0].ind,cx)[0]:'';
+ cx.used.forEach(n=>{if(!ps.has(n)&&!cx.locals.has(n)&&n!=='CFG')throw new Error('"'+n+'" in '+name+'() is not known (only CFG, math and the function arguments can be used)')});
+ const vars=[...cx.locals].filter(n=>!ps.has(n)).map(pyId);
+ return{js:'function '+pyId(name)+'('+pl.join(',')+'){'+(vars.length?'let '+vars.join(',')+';':'')+js+'}',calls:cx.calls}}
+function pyPose(src){const D=pyDefs(pyLines(src));if(!D.pose)throw new Error('no "def pose(t):" found');
+ const done=new Set(),q=['pose'];let js='';
+ while(q.length){const n=q.pop();if(done.has(n))continue;done.add(n);const r=pyFunc(n,D[n]);js+=r.js+'\n';
+  r.calls.forEach(c=>{if(PY_FN[c])return;if(!D[c])throw new Error('the function "'+c+'()" used in pose(t) is not defined in the script');q.push(c)})}
+ return new Function('CFG','"use strict";const _mod=(a,b)=>((a%b)+b)%b,_rad=x=>x*Math.PI/180,_deg=x=>x*180/Math.PI,_log=(x,b)=>b===undefined?Math.log(x):Math.log(x)/Math.log(b);\n'+js+'return pose;')(CFGP)}
 
 const tex=f=>new Promise((ok,no)=>{new THREE.TextureLoader().load(URL.createObjectURL(f),t=>{t.magFilter=t.minFilter=THREE.NearestFilter;t.generateMipmaps=false;ok(t)},undefined,no)});
 function skyProfile(bm){const W=Math.min(bm.width,300),H=bm.height,cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');x.drawImage(bm,0,0,W,H);
@@ -117,7 +229,6 @@ async function build(vert,w,h){
  const key=new THREE.DirectionalLight(new THREE.Color(.7+.1*(S.warmth-1),.57,.4-.1*(S.warmth-1)),1);key.position.set(-9,10.5,-6.5);key.castShadow=true;key.shadow.mapSize.set(2048,2048);
  Object.assign(key.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:1,far:40});key.shadow.bias=-.0007;sc.add(key,key.target);
  const fill=new THREE.DirectionalLight(new THREE.Color(.3,.34,.38),1);fill.position.set(3,4,9);sc.add(fill);
- // character
  const buf=F.character?await F.character.arrayBuffer():null,gl=buf?await new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf,'',ok,no)):{scene:blockChar()};
  const rig=new THREE.Group(),hold=gl.scene;sc.add(rig);rig.add(hold);hold.updateMatrixWorld(true);
  let b=new THREE.Box3().setFromObject(hold);const hgt=b.max.y-b.min.y;
@@ -130,50 +241,33 @@ async function build(vert,w,h){
  const bd=bb('Body'),half=bd?(bd.max.x-bd.min.x)/2:.25,V=(x,y,z)=>new THREE.Vector3(x,y,z),pv={Body:V(0,.75,0),Head:bd?V(mid(bd.min.x,bd.max.x),bd.max.y,mid(bd.min.z,bd.max.z)):V(0,1.4375,0)};
  ['LeftArm','RightArm'].forEach(p=>{const q=bb(p),s=p[0]=='L'?1:-1;pv[p]=q?V(s*(half+.0625),q.max.y-.125,mid(q.min.z,q.max.z)):V(s*.3125,1.3125,0)});
  ['LeftLeg','RightLeg'].forEach(p=>{const q=bb(p),s=p[0]=='L'?1:-1;pv[p]=q?V(mid(q.min.x,q.max.x),q.max.y,mid(q.min.z,q.max.z)):V(s*.125,.75,0)});
- const fg1=new THREE.Group(),fg2=new THREE.Group(),sq=new THREE.Group(),waist=new THREE.Group();
- fg1.position.set(0,1,0);fg2.position.set(0,-1,0);rig.add(fg1);fg1.add(fg2);fg2.add(sq); // fg1 = backflip around body centre, sq = squash & stretch
- waist.position.copy(pv.Body);sq.add(waist); // waist = bow (bend), legs stay outside it
- const parts={};for(const p in pv){const g=new THREE.Group(),upper=!/Leg/.test(p);g.position.copy(upper?pv[p].clone().sub(pv.Body):pv[p]);(upper?waist:sq).add(g);parts[p]=g}
+ const parts={};for(const p in pv){const g=new THREE.Group();g.position.copy(pv[p]);rig.add(g);parts[p]=g}
  rig.updateMatrixWorld(true);
  info.forEach(i=>{parts[i.part].attach(i.m);const mt=Array.isArray(i.m.material)?i.m.material[0]:i.m.material,mp=mt.map;
   if(mp){mp.magFilter=mp.minFilter=THREE.NearestFilter;mp.generateMipmaps=false}
   i.m.material=new THREE.MeshLambertMaterial({map:mp,color:mt.color,alphaTest:.5,side:THREE.DoubleSide});i.m.castShadow=true});
- parts.LeftArm.rotation.order='ZYX';parts.RightArm.rotation.order='YZX';
+ parts.LeftArm.rotation.order=parts.RightArm.rotation.order='ZYX';
  const camera=new THREE.PerspectiveCamera(S.fov||(vert?52:36),w/h,.5,100);sc.add(camera);
  const A=S.camera_start||(vert?[3,1.9,6.8]:[3.7,1.95,7.6]),B=S.camera_end||(vert?[1.6,1.45,4.7]:[1.9,1.5,5.3]),DU=S.duration;
  const rt=new THREE.WebGLMultisampleRenderTarget(w,h,{stencilBuffer:true}),pu={tex:{value:rt.texture},px:{value:new THREE.Vector2(1/w,1/h)},hh:{value:h},br:{value:S.brightness},sat:{value:S.saturation},warm:{value:S.warmth},bloom:{value:S.bloom},vig:{value:S.vignette},fade:{value:1}};
- const pc=new THREE.OrthographicCamera(-1,1,1,-1,0,1),pass=new THREE.Scene(),quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2));pass.add(quad);
- // real bloom: bright-pass -> downsample -> separable gaussian blur (no more ghost copies of the hand)
- const VS='varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  mkM=(fs,u)=>new THREE.ShaderMaterial({uniforms:u,vertexShader:VS,fragmentShader:fs,depthTest:false,depthWrite:false}),
-  mkRT=k=>new THREE.WebGLRenderTarget(Math.max(2,Math.round(w/k)),Math.max(2,Math.round(h/k)),{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false}),
-  rA=mkRT(4),rT1=mkRT(4),rB1=mkRT(4),rC=mkRT(16),rT2=mkRT(16),rB2=mkRT(16);
- const brU={tex:{value:rt.texture},px:{value:new THREE.Vector2(1/w,1/h)}},
-  dnU={tex:{value:rA.texture},px:{value:new THREE.Vector2(1/rA.width,1/rA.height)}},
-  blU={tex:{value:null},dir:{value:new THREE.Vector2()}},
-  tap4='uniform sampler2D tex;uniform vec2 px;varying vec2 vUv;',
-  mBright=mkM(tap4+`vec3 bp(vec2 o){vec3 c=texture2D(tex,vUv+o*px).rgb;float l=dot(c,vec3(.299,.587,.114));return c*clamp((l-.7)/.3,0.,1.);}
-void main(){gl_FragColor=vec4((bp(vec2(-1.,-1.))+bp(vec2(1.,-1.))+bp(vec2(-1.,1.))+bp(vec2(1.,1.)))*.25,1.);}`,brU),
-  mDown=mkM(tap4+`void main(){gl_FragColor=vec4((texture2D(tex,vUv+px*vec2(-1.,-1.)).rgb+texture2D(tex,vUv+px*vec2(1.,-1.)).rgb+texture2D(tex,vUv+px*vec2(-1.,1.)).rgb+texture2D(tex,vUv+px*vec2(1.,1.)).rgb)*.25,1.);}`,dnU),
-  mBlur=mkM(`uniform sampler2D tex;uniform vec2 dir;varying vec2 vUv;
-void main(){vec3 s=vec3(0.);float ws=0.;for(int i=-4;i<=4;i++){float f=float(i),wt=exp(-f*f*.125);s+=texture2D(tex,vUv+dir*f).rgb*wt;ws+=wt;}gl_FragColor=vec4(s/ws,1.);}`,blU);
- pu.b1={value:rB1.texture};pu.b2={value:rB2.texture};
- const mFinal=mkM(`uniform sampler2D tex,b1,b2;uniform float br,sat,warm,bloom,vig,fade;varying vec2 vUv;
-void main(){vec3 c=texture2D(tex,vUv).rgb;
- c+=bloom*(texture2D(b1,vUv).rgb+.8*texture2D(b2,vUv).rgb)*vec3(1.,.93,.78);
+ const post=new THREE.Scene(),pc=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+ post.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({uniforms:pu,depthTest:false,
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`uniform sampler2D tex;uniform vec2 px;uniform float hh,br,sat,warm,bloom,vig,fade;varying vec2 vUv;
+vec3 bp(vec2 o){vec3 c=texture2D(tex,vUv+o*px).rgb;float l=dot(c,vec3(.299,.587,.114));return c*clamp((l-.7)/.3,0.,1.);}
+void main(){vec3 c=texture2D(tex,vUv).rgb,b1=vec3(0.),b2=vec3(0.);
+ for(int i=0;i<12;i++){float a=float(i)*.5236;vec2 d=vec2(cos(a),sin(a));b1+=bp(d*hh*.018)+bp(d*hh*.036)*.5;b2+=bp(d*hh*.06)+bp(d*hh*.09)*.5;}
+ c+=bloom*(b1+.8*b2)/18.*vec3(1.,.93,.78);
  float l=dot(c,vec3(.299,.587,.114)),w=clamp(l,0.,1.);
  vec3 tint=mix(vec3(.95,.99,1.04),vec3(1.05,1.,.94),w);c*=1.+(tint-1.)*warm;c+=.03*vec3(1.,.95,.88);
  float g=dot(c,vec3(.299,.587,.114));c=g+(c-g)*sat;c=pow(max(c,0.),vec3(.9))*br;
  float r=length((vUv-.5)*2.);c*=1.-vig*pow(clamp(r-.35,0.,1.),1.5);
- gl_FragColor=vec4(c*fade,1.);}`,pu);
- const run=(m,t)=>{quad.material=m;renderer.setRenderTarget(t);renderer.render(pass,pc)},
-  blur=(src,tmp,dst,st)=>{blU.tex.value=src.texture;blU.dir.value.set(st/src.width,0);run(mBlur,tmp);blU.tex.value=tmp.texture;blU.dir.value.set(0,st/src.height);run(mBlur,dst)};
- const bloomPasses=()=>{run(mBright,rA);blur(rA,rT1,rB1,2.5);run(mDown,rC);blur(rC,rT2,rB2,1.75)};
- const step=t=>{const p=pose(t),k=sm(t/(DU-.2));rig.position.y=p.y;rig.rotation.y=12*D;fg1.rotation.x=p.flip*D;sq.scale.set(p.sx,p.sy,p.sx);waist.rotation.x=p.bow*D;
-  parts.Head.rotation.x=p.nod*D;parts.LeftArm.rotation.set(p.aLx*D,0,p.aLz*D);parts.RightArm.rotation.set(p.aRx*D,p.aRy*D,p.aRz*D);parts.LeftLeg.rotation.x=p.lL*D;parts.RightLeg.rotation.x=p.lR*D;
+ gl_FragColor=vec4(c*fade,1.);}`})));
+ const step=t=>{const p=pose(t),k=sm(t/(DU-.2));rig.position.y=p.y;rig.rotation.y=12*D;rig.scale.set(p.sx,p.sy,p.sx);
+  parts.Head.rotation.x=p.nod*D;parts.LeftArm.rotation.set(p.aLx*D,0,p.aLz*D);parts.RightArm.rotation.set(p.aRx*D,0,p.aRz*D);parts.LeftLeg.rotation.x=p.lL*D;parts.RightLeg.rotation.x=p.lR*D;
   const up=(S.camera_follow??.35)*p.y;camera.position.set(A[0]*(1-k)+B[0]*k,A[1]*(1-k)+B[1]*k+up,A[2]*(1-k)+B[2]*k);camera.lookAt(0,1.1+up,0);
   pu.fade.value=sm(seg(t,0,.5))*(1-sm(seg(t,DU-1,DU-.2)));
-  renderer.setRenderTarget(rt);renderer.render(sc,camera);if(pu.bloom.value>0)bloomPasses();quad.material=mFinal;renderer.setRenderTarget(null);renderer.render(pass,pc)};
+  renderer.setRenderTarget(rt);renderer.render(sc,camera);renderer.setRenderTarget(null);renderer.render(post,pc)};
  return{vert,step,pu}}
 
 let T=1,playing=false,last=0,busy=false,gen=0;
@@ -182,7 +276,7 @@ function show(){if(!built)return;built.step(T);$('seek').value=Math.round(T/S.du
 async function load(){const my=++gen;
  try{const vert=$('vert').checked,w=vert?1080:1280,h=vert?1920:720;
   if(!built||built.vert!==vert){playing=false;cv.width=w;cv.height=h;renderer.setSize(w,h,false);const b=await build(vert,w,h);if(my!==gen)return;built=b}
-  T=Math.min(Math.max(T,0),S.duration);show();st('Ready. Press Play, click the video, drag the slider, or Record video.')}
+  T=Math.min(Math.max(T,0),S.duration);show();st('Ready. Press Play, click the video, drag the slider, or Record video.');if(!playing&&!busy){T=0;playing=true;last=performance.now();requestAnimationFrame(frame);show()}}
  catch(e){st('Error: '+(e&&e.message||e))}}
 function frame(now){if(!playing||!built){playing=false;return}T+=(now-last)/1000;last=now;if(T>=S.duration){T=S.duration;playing=false}show();if(playing)requestAnimationFrame(frame)}
 function toggle(){if(!built||busy)return;if(!playing){if(T>=S.duration-.01)T=0;playing=true;last=performance.now();requestAnimationFrame(frame)}else playing=false;show()}
