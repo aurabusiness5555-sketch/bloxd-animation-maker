@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bloxd animation maker</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1c2330;--card:#fff;--line:#c9d0dc;--acc:#2b7de9;--ok:#1f9d55;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161d;--fg:#e8ecf2;--card:#1b212b;--line:#3a4455;--acc:#5b9dff;--ok:#4cc27f}}
+:root[data-theme="dark"]{--bg:#12161d;--fg:#e8ecf2;--card:#1b212b;--line:#3a4455;--acc:#5b9dff;--ok:#4cc27f}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:18px 14px 40px}
+h1{font-size:22px;margin:0 0 4px}.sub{margin:0 0 14px;opacity:.75}
+.drop{display:flex;flex-direction:column;gap:2px;background:var(--card);border:2px dashed var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;cursor:pointer}
+.drop.over{border-color:var(--acc)}.drop.ok{border-style:solid;border-color:var(--ok)}
+.drop small{opacity:.7;overflow-wrap:anywhere}.drop.ok small{color:var(--ok);opacity:1}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
+button,#dl{font:inherit;padding:9px 16px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.4;cursor:not-allowed}#prev{background:transparent;color:var(--acc)}
+#st{min-height:1.4em;margin:6px 0}canvas{width:100%;max-width:720px;height:auto;border-radius:8px;background:#000;display:block;margin:0 auto}
+</style></head><body><main>
+<h1>Bloxd animation maker</h1>
+<p class="sub">Step 1: drop your anim.py – the page reads which files it needs and its settings. Step 2: add those files (they stay saved in this browser).</p>
+<div id="pydrop"></div><p id="info"></p><div id="drops"></div>
+<label><input type="checkbox" id="vert"> Vertical (YouTube Shorts 1080×1920)</label>
+<div class="row"><button id="prev" disabled>Preview</button><button id="rec" disabled>Record video</button><a id="dl" hidden>Download video</a></div>
+<p id="st">Drop your anim.py first.</p>
+<canvas id="c" width="1280" height="720"></canvas>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+let REQ=[],S={},pyOk=false;
+const DEF={duration:8,vertical:false,hi_start:.85,jump_start:2.7,jump_end:3.5,jump_height:1.6,wave_start:3.95,wave_end:6.2,camera_start:null,camera_end:null,fov:null,brightness:1.08,saturation:1.22,warmth:1,bloom:.4,vignette:.1};
+const $=id=>document.getElementById(id),files={},st=m=>$('st').textContent=m;
+const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('bloxd-anim',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function dbSet(k,v){try{(await idb()).transaction('f','readwrite').objectStore('f').put(v,k)}catch(e){}}
+async function dbGet(k){try{const d=await idb();return await new Promise(ok=>{const q=d.transaction('f').objectStore('f').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>ok()})}catch(e){}}
+let built=null;
+function refresh(){const all=pyOk&&REQ.every(r=>files[r[0]]);$('prev').disabled=$('rec').disabled=!all;st(!pyOk?'Drop your anim.py first.':all?'Ready. Press Record video.':'Add the files listed above.')}
+function setFile(k,f,save){files[k]=f;built=null;if(save)dbSet(k,f);const e=$('d_'+k);e.classList.add('ok');e.querySelector('small').textContent='✓ '+(f.name||k);refresh()}
+function mkDrop(host,k,label,ext,onFile){const d=document.createElement('div');d.className='drop';d.id='d_'+k;
+ d.innerHTML='<b></b><small>drop file here or click</small><input type="file" hidden>';d.querySelector('b').textContent=label;
+ const inp=d.querySelector('input');inp.accept=ext;d.onclick=()=>inp.click();inp.onchange=()=>inp.files[0]&&onFile(inp.files[0],true);
+ d.ondragover=e=>{e.preventDefault();d.classList.add('over')};d.ondragleave=()=>d.classList.remove('over');
+ d.ondrop=e=>{e.preventDefault();d.classList.remove('over');const f=e.dataTransfer.files[0];if(f)onFile(f,true)};
+ host.appendChild(d);dbGet(k).then(f=>f&&onFile(f,false))}
+function buildDrops(){$('drops').innerHTML='';REQ.forEach(([k,label,ext])=>mkDrop($('drops'),k,label,ext,(f,save)=>setFile(k,f,save)))}
+function parsePy(src){const notes=[],mS=src.match(/SETTINGS\s*=\s*json\.loads\(\s*(?:\'\'\'|""")([\s\S]*?)(?:\'\'\'|""")\s*\)/);let cfg={};
+ if(mS){try{cfg=JSON.parse(mS[1])}catch(e){notes.push('The SETTINGS block could not be read, so default settings are used.')}}else notes.push('No SETTINGS block found, so the default animation and look are used.');
+ const reqs=[],re=/dict\(\s*key=['"]([^'"]+)['"]\s*,\s*label=['"]([^'"]+)['"]\s*,\s*exts=\(([^)]*)\)/g;let m;
+ while(m=re.exec(src)){const ex=(m[3].match(/['"](\.[a-z0-9]+)['"]/gi)||[]).map(x=>x.replace(/['"]/g,''));reqs.push([m[1],m[2],ex.join(',')||'*'])}
+ if(!reqs.length){const seen={};(src.match(/['"][\w .-]+\.(?:glb|gltf|png|jpg|jpeg)['"]/gi)||[]).forEach(x=>{const n=x.slice(1,-1);if(!seen[n]){seen[n]=1;reqs.push([n.replace(/\W+/g,'_'),n,'.'+n.split('.').pop()])}});
+  if(reqs.length)notes.push('No REQUIREMENTS list found, so it asks for the files named in the script.')}
+ notes.push('This page cannot run Python: it uses the files and settings from your script with its own built-in animation.');
+ return{cfg:Object.assign({},DEF,cfg),reqs,notes}}
+function loadPy(src,name){const r=parsePy(src);REQ=r.reqs;S=r.cfg;built=null;pyOk=true;$('vert').checked=!!S.vertical;
+ const e=$('d__py');e.classList.add('ok');e.querySelector('small').textContent='✓ '+name;for(const k in files)delete files[k];buildDrops();
+ $('info').textContent=(REQ.length?'This script needs '+REQ.length+' file(s): '+REQ.map(q=>q[1]).join(' · ')+'. ':'This script lists no files (built-in defaults are used). ')+r.notes.join(' ');refresh()}
+mkDrop($('pydrop'),'_py','Your anim.py (any version)','.py',async(f,save)=>{if(save)dbSet('_py',f);loadPy(await f.text(),f.name)});
+
+const cl=x=>Math.max(0,Math.min(1,x)),seg=(t,a,b)=>cl((t-a)/(b-a)),sm=x=>{x=cl(x);return x*x*(3-2*x)},D=Math.PI/180;
+function pose(t){const{hi_start:HI,jump_start:JS,jump_end:JE,jump_height:JH,wave_start:WS,wave_end:WE}=S;const p={y:0,sy:1,nod:0,aLz:2,aRz:-2,aLx:0,aRx:0,lL:0,lR:0};
+ const u=seg(t,HI,HI+.8);p.nod=u>0&&u<1?11*Math.abs(Math.sin(2*Math.PI*u)):0;
+ const c=sm(seg(t,JS-.35,JS)),uj=seg(t,JS,JE),l=seg(t,JE,JE+.4),zu=sm(seg(t,JS-.02,JS+.25));
+ if(t<JS)p.sy=1-.14*c;else if(t<JE){p.sy=.86+.14*sm(seg(t,JS,JS+.15))+.07*Math.sin(Math.PI*uj);p.y=JH*4*uj*(1-uj)}else p.sy=1-.16*Math.sin(Math.PI*l)*(1-.3*l);
+ const zj=150*zu*(1-sm(seg(t,JE,JE+.35)));p.aLx=p.aRx=30*c*(1-zu);p.aLz=2+zj;p.aRz=-(2+zj);
+ const tk=uj>0&&uj<1?Math.pow(Math.sin(Math.PI*uj),.7):0;p.lL=-28*tk;p.lR=12*tk;
+ const wv=sm(seg(t,WS,WS+.35))*(1-sm(seg(t,WE,WE+.35)));
+ p.aRz+=-((142+24*Math.sin(2*Math.PI*2*(t-WS-.35))*sm(seg(t,WS+.35,WS+.55)))-2)*wv;p.aRx+=-8*wv;
+ p.sy*=1+.004*Math.sin(2*Math.PI*t/2.6);p.sx=1/Math.sqrt(p.sy);return p}
+
+const tex=f=>new Promise((ok,no)=>{new THREE.TextureLoader().load(URL.createObjectURL(f),t=>{t.magFilter=t.minFilter=THREE.NearestFilter;t.generateMipmaps=false;ok(t)},undefined,no)});
+function skyProfile(bm){const W=Math.min(bm.width,300),H=bm.height,cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');x.drawImage(bm,0,0,W,H);
+ const d=x.getImageData(0,0,W,H).data,rows=[];
+ for(let y=0;y<H;y++){const px=[];for(let i=0;i<W;i++){const o=(y*W+i)*4;px.push([d[o],d[o+1],d[o+2],d[o]*.299+d[o+1]*.587+d[o+2]*.114])}
+  px.sort((a,b)=>a[3]-b[3]);const n=Math.max(1,W*.3|0);let r=0,g=0,b=0;for(let i=0;i<n;i++){r+=px[i][0];g+=px[i][1];b+=px[i][2]}rows.push([r/n,g/n,b/n])}
+ let k=H-1,best=0;for(let y=H*.25|0;y<(H*.95|0)-1;y++){const df=Math.abs(rows[y+1][0]-rows[y][0])+Math.abs(rows[y+1][1]-rows[y][1])+Math.abs(rows[y+1][2]-rows[y][2]);if(df>best){best=df;k=y}}
+ return best>64?rows.slice(0,k+1):rows}
+const rnd=(x,z)=>{const s=Math.sin(x*127.1+z*311.7)*43758.5453;return s-Math.floor(s)};
+function vn(x,z){const xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi,u=xf*xf*(3-2*xf),v=zf*zf*(3-2*zf);return(rnd(xi,zi)*(1-u)+rnd(xi+1,zi)*u)*(1-v)+(rnd(xi,zi+1)*(1-u)+rnd(xi+1,zi+1)*u)*v}
+function Hh(x,z){const r=Math.hypot(x,z);if(r<4.2)return 0;const n=.62*vn(x/9,z/9)+.28*vn(x/4.5,z/4.5)+.1*vn(x/2.2,z/2.2);
+ let h=Math.round((n-.5)*8*cl((r-4)/6)*cl((4-z)/8));h=Math.max(-2,Math.min(4,h));return z>3?Math.min(h,0):h}
+
+const cv=$('c'),renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,preserveDrawingBuffer:true});
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.setPixelRatio(1);
+
+function blockChar(){const g=new THREE.Group(),add=(w,h,d,x,y,z,c)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y,z);g.add(m)};
+ add(.56,.56,.56,0,1.72,0,0xe0a98a);add(.5,.69,.25,0,1.09,0,0xb03a3a);add(.25,.56,.25,.375,1.156,0,0xb03a3a);add(.25,.56,.25,-.375,1.156,0,0xb03a3a);add(.25,.75,.25,.125,.375,0,0x24344a);add(.25,.75,.25,-.125,.375,0,0x24344a);return g}
+async function build(vert,w,h){
+ const F={};REQ.forEach(r=>{const q=(r[0]+' '+r[1]+' '+r[2]).toLowerCase(),ro=/glb|gltf/.test(q)?'character':/sky/.test(q)?'sky':/dirt/.test(q)?'dirt':/side/.test(q)?'grass_side':/top|grass/.test(q)?'grass_top':null;if(ro&&files[r[0]])F[ro]=files[r[0]]});
+ const sc=new THREE.Scene(),prof=F.sky?skyProfile(await createImageBitmap(F.sky)):[[0,214,255],[110,230,255],[255,255,255]];
+ renderer.toneMapping=THREE.LinearToneMapping;renderer.toneMappingExposure=S.brightness/1.08;
+ const last=prof[prof.length-1],fc=last.map((v,i)=>Math.round(v*.9+[255,242,219][i]*.1)),fogCss='rgb('+fc.join(',')+')';
+ const bg=document.createElement('canvas');bg.width=2;bg.height=512;const bx=bg.getContext('2d'),hz=(vert?.42:.4)*512;
+ for(let y=0;y<512;y++){if(y<hz){const r=prof[Math.min(prof.length-1,Math.floor(y/hz*(prof.length-1)))];bx.fillStyle='rgb('+r.map(Math.round).join(',')+')'}else bx.fillStyle=fogCss;bx.fillRect(0,y,2,1)}
+ sc.background=new THREE.CanvasTexture(bg);sc.fog=new THREE.Fog(new THREE.Color(fogCss),15,36);
+ const flat=(c1,c2)=>{const q=document.createElement('canvas');q.width=q.height=8;const x=q.getContext('2d');x.fillStyle=c1;x.fillRect(0,0,8,8);if(c2){x.fillStyle=c2;x.fillRect(0,4,8,4)}const t=new THREE.CanvasTexture(q);t.magFilter=t.minFilter=THREE.NearestFilter;t.generateMipmaps=false;return t};
+ const T={top:F.grass_top?await tex(F.grass_top):flat('#67a14d'),side:F.grass_side?await tex(F.grass_side):flat('#67a14d','#81583f'),dirt:F.dirt?await tex(F.dirt):flat('#815846')};
+ const L=t=>new THREE.MeshLambertMaterial({map:t}),mT=L(T.top),mS=L(T.side),mD=L(T.dirt),box=new THREE.BoxGeometry(1,1,1),tops=[],dirts=[];
+ for(let x=-30;x<=30;x++)for(let z=-30;z<=30;z++){const hh=Hh(x,z);tops.push([x,hh-.5,z]);const lo=Math.min(hh,Hh(x+1,z),Hh(x-1,z),Hh(x,z+1),Hh(x,z-1));for(let y=lo;y<hh-1;y++)dirts.push([x,y+.5,z])}
+ const mk=(mat,list)=>{const m=new THREE.InstancedMesh(box,mat,list.length),o=new THREE.Object3D();list.forEach((p,i)=>{o.position.set(p[0],p[1],p[2]);o.updateMatrix();m.setMatrixAt(i,o.matrix)});m.receiveShadow=true;sc.add(m)};
+ mk([mS,mS,mT,mD,mS,mS],tops);if(dirts.length)mk(mD,dirts);
+ sc.add(new THREE.AmbientLight(new THREE.Color(.45,.5,.58),1));
+ const key=new THREE.DirectionalLight(new THREE.Color(.7+.1*(S.warmth-1),.57,.4-.1*(S.warmth-1)),1);key.position.set(-9,10.5,-6.5);key.castShadow=true;key.shadow.mapSize.set(2048,2048);
+ Object.assign(key.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:1,far:40});key.shadow.bias=-.0007;sc.add(key,key.target);
+ const fill=new THREE.DirectionalLight(new THREE.Color(.3,.34,.38),1);fill.position.set(3,4,9);sc.add(fill);
+ // character
+ const buf=F.character?await F.character.arrayBuffer():null,gl=buf?await new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf,'',ok,no)):{scene:blockChar()};
+ const rig=new THREE.Group(),hold=gl.scene;sc.add(rig);rig.add(hold);hold.updateMatrixWorld(true);
+ let b=new THREE.Box3().setFromObject(hold);const hgt=b.max.y-b.min.y;
+ if(Math.abs(hgt-2)>.1){hold.scale.multiplyScalar(2/hgt);hold.updateMatrixWorld(true);b.setFromObject(hold)}
+ const mid=(a,c)=>(a+c)/2;hold.position.set(Math.abs(mid(b.min.x,b.max.x))>.1?-mid(b.min.x,b.max.x):0,Math.abs(b.min.y)>.1?-b.min.y:0,Math.abs(mid(b.min.z,b.max.z))>.1?-mid(b.min.z,b.max.z):0);hold.updateMatrixWorld(true);
+ const meshes=[];hold.traverse(o=>o.isMesh&&meshes.push(o));
+ const info=meshes.map(m=>{const bx=new THREE.Box3().setFromObject(m),c=bx.getCenter(new THREE.Vector3());
+  const kind=Math.abs(c.x)>.3&&c.y<1.3?'Arm':c.y>=1.3?'Head':c.y<.75?'Leg':'Body';return{m,b:bx,part:kind=='Head'||kind=='Body'?kind:(c.x>0?'Left':'Right')+kind}});
+ const bb=p=>{const a=info.filter(i=>i.part==p);if(!a.length)return null;const q=new THREE.Box3();a.forEach(i=>q.union(i.b));return q};
+ const bd=bb('Body'),half=bd?(bd.max.x-bd.min.x)/2:.25,V=(x,y,z)=>new THREE.Vector3(x,y,z),pv={Body:V(0,.75,0),Head:bd?V(mid(bd.min.x,bd.max.x),bd.max.y,mid(bd.min.z,bd.max.z)):V(0,1.4375,0)};
+ ['LeftArm','RightArm'].forEach(p=>{const q=bb(p),s=p[0]=='L'?1:-1;pv[p]=q?V(s*(half+.0625),q.max.y-.125,mid(q.min.z,q.max.z)):V(s*.3125,1.3125,0)});
+ ['LeftLeg','RightLeg'].forEach(p=>{const q=bb(p),s=p[0]=='L'?1:-1;pv[p]=q?V(mid(q.min.x,q.max.x),q.max.y,mid(q.min.z,q.max.z)):V(s*.125,.75,0)});
+ const parts={};for(const p in pv){const g=new THREE.Group();g.position.copy(pv[p]);rig.add(g);parts[p]=g}
+ rig.updateMatrixWorld(true);
+ info.forEach(i=>{parts[i.part].attach(i.m);const mt=Array.isArray(i.m.material)?i.m.material[0]:i.m.material,mp=mt.map;
+  if(mp){mp.magFilter=mp.minFilter=THREE.NearestFilter;mp.generateMipmaps=false}
+  i.m.material=new THREE.MeshLambertMaterial({map:mp,color:mt.color,alphaTest:.5,side:THREE.DoubleSide});i.m.castShadow=true});
+ parts.LeftArm.rotation.order=parts.RightArm.rotation.order='ZYX';
+ const camera=new THREE.PerspectiveCamera(S.fov||(vert?52:36),w/h,.1,200);sc.add(camera);
+ const fade=new THREE.Mesh(new THREE.PlaneGeometry(10,10),new THREE.MeshBasicMaterial({color:0,transparent:true,depthTest:false,fog:false}));fade.position.z=-.5;fade.renderOrder=999;camera.add(fade);
+ const A=S.camera_start||(vert?[3,1.9,6.8]:[3.7,1.95,7.6]),B=S.camera_end||(vert?[1.6,1.45,4.7]:[1.9,1.5,5.3]),DU=S.duration;
+ const step=t=>{const p=pose(t),k=sm(t/(DU-.2));rig.position.y=p.y;rig.rotation.y=12*D;rig.scale.set(p.sx,p.sy,p.sx);
+  parts.Head.rotation.x=p.nod*D;parts.LeftArm.rotation.set(p.aLx*D,0,p.aLz*D);parts.RightArm.rotation.set(p.aRx*D,0,p.aRz*D);parts.LeftLeg.rotation.x=p.lL*D;parts.RightLeg.rotation.x=p.lR*D;
+  camera.position.set(A[0]*(1-k)+B[0]*k,A[1]*(1-k)+B[1]*k,A[2]*(1-k)+B[2]*k);camera.lookAt(0,1.1+.35*p.y,0);
+  fade.material.opacity=1-sm(seg(t,0,.5))*(1-sm(seg(t,DU-1,DU-.2)));renderer.render(sc,camera)};
+ return{vert,step}}
+
+function noise(ac,out,t0,dur,vol,fc){const n=ac.sampleRate*dur|0,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2);
+ const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();f.type='lowpass';f.frequency.value=fc;g.gain.value=vol;s.buffer=b;s.connect(f);f.connect(g);g.connect(out);s.start(t0)}
+function blip(ac,out,t0,f0,f1,dur,vol){const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(f0,t0);o.frequency.exponentialRampToValueAtTime(f1,t0+dur);
+ g.gain.setValueAtTime(vol,t0);g.gain.exponentialRampToValueAtTime(.0001,t0+dur+.06);o.connect(g);g.connect(out);o.start(t0);o.stop(t0+dur+.08)}
+
+async function run(record){
+ let mt='';
+ try{$('prev').disabled=$('rec').disabled=true;$('dl').hidden=true;st('Loading your files…');
+  const vert=$('vert').checked,w=vert?1080:1280,h=vert?1920:720;cv.width=w;cv.height=h;renderer.setSize(w,h,false);
+  if(!built||built.vert!==vert)built=await build(vert,w,h);
+  const ac=new AudioContext();await ac.resume();const dest=ac.createMediaStreamDestination(),g=ac.createGain();g.connect(record?dest:ac.destination);
+  let mr,chunks=[];
+  if(record){const stream=cv.captureStream(30);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+   mt=['video/mp4;codecs=avc1','video/webm;codecs=vp9,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+   mr=new MediaRecorder(stream,{mimeType:mt,videoBitsPerSecond:12e6});mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);mr.start()}
+  const a0=ac.currentTime+.05;blip(ac,g,a0+S.jump_start,220,740,.26,.5);noise(ac,g,a0+S.jump_start,.2,.25,1500);blip(ac,g,a0+S.jump_end,175,45,.2,.9);noise(ac,g,a0+S.jump_end,.14,.5,900);
+  const T0=performance.now();
+  await new Promise(done=>{const tick=()=>{const t=(performance.now()-T0)/1000;built.step(t);
+   if(t<S.duration+.05){requestAnimationFrame(tick);st((record?'Recording… ':'Playing… ')+t.toFixed(1)+' / '+S.duration+' s – keep this tab open')}else done()};tick()});
+  if(mr){await new Promise(r=>{mr.onstop=r;mr.stop()});const ext=mt.includes('mp4')?'mp4':'webm';
+   $('dl').href=URL.createObjectURL(new Blob(chunks,{type:mt||'video/webm'}));$('dl').download='hi_animation.'+ext;$('dl').hidden=false;st('Done. Download the video ('+ext+').')}
+  else st('Preview finished.');
+  setTimeout(()=>ac.close(),500);
+ }catch(e){st('Error: '+(e&&e.message||e))}
+ refresh()}
+$('prev').onclick=()=>run(false);$('rec').onclick=()=>run(true);
+</script></body></html>
