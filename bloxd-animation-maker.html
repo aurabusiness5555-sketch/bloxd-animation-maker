@@ -25,7 +25,7 @@ button:disabled{opacity:.4;cursor:not-allowed}#prev{background:transparent;color
 <label><input type="checkbox" id="vert"> Vertical (YouTube Shorts 1080×1920)</label>
 <p id="st">Drop your anim.py first.</p>
 <canvas id="c" width="1280" height="720"></canvas>
-<div class="bar"><button id="pp" disabled>▶ Play</button><input type="range" id="seek" min="0" max="1000" value="0" disabled><span id="tm">0:00 / 0:08</span></div>
+<div class="bar"><button id="pp" disabled>▶ Play</button><input type="range" id="seek" min="0" max="1000" value="0" disabled><span id="tm">0:00 / 0:12</span></div>
 <div id="looks"></div>
 <div class="row"><button id="rec" disabled>Record video (no sound)</button><a id="dl" hidden>Download video</a></div>
 </main>
@@ -33,7 +33,7 @@ button:disabled{opacity:.4;cursor:not-allowed}#prev{background:transparent;color
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 let REQ=[],S={},S0={},pyOk=false;
-const DEF={duration:8,vertical:false,hi_start:.85,jump_start:2.7,jump_end:3.5,jump_height:1.6,wave_start:3.95,wave_end:6.2,camera_start:null,camera_end:null,fov:null,camera_follow:.35,brightness:1.08,saturation:1.22,warmth:1,bloom:.4,vignette:.1};
+const DEF={duration:12.5,vertical:false,hi_start:.85,jump_start:2.7,jump_end:3.5,jump_height:1.6,wave_start:3.95,wave_end:6.2,flip_start:6.9,flip_end:7.8,flip_height:1.5,bow_start:8.45,bow_down:.9,bow_hold:1.1,bow_up:.9,bow_angle:50,camera_start:null,camera_end:null,fov:null,camera_follow:.35,brightness:1.08,saturation:1.22,warmth:1,bloom:.4,vignette:.1};
 const $=id=>document.getElementById(id),files={},st=m=>$('st').textContent=m;
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('bloxd-anim',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 async function dbSet(k,v){try{(await idb()).transaction('f','readwrite').objectStore('f').put(v,k)}catch(e){}}
@@ -62,7 +62,8 @@ function loadPy(src,name){const r=parsePy(src);REQ=r.reqs;S=r.cfg;S0=Object.assi
 mkDrop($('pydrop'),'_py','Your anim.py (any version)','.py',async(f,save)=>{if(save)dbSet('_py',f);loadPy(await f.text(),f.name)});
 
 const cl=x=>Math.max(0,Math.min(1,x)),seg=(t,a,b)=>cl((t-a)/(b-a)),sm=x=>{x=cl(x);return x*x*(3-2*x)},D=Math.PI/180;
-function pose(t){const{hi_start:HI,jump_start:JS,jump_end:JE,jump_height:JH,wave_start:WS,wave_end:WE}=S;const p={y:0,sy:1,nod:0,aLz:2,aRz:-2,aLx:0,aRx:0,lL:0,lR:0};
+const kf=(t,k)=>{if(t<=k[0][0])return k[0][1];for(let i=0;i<k.length-1;i++){const[a,x]=k[i],[b,y]=k[i+1];if(t<=b)return x+(y-x)*sm((t-a)/(b-a))}return k[k.length-1][1]};
+function pose(t){const{hi_start:HI,jump_start:JS,jump_end:JE,jump_height:JH,wave_start:WS,wave_end:WE,flip_start:BS,flip_end:BE,flip_height:BH,bow_start:BW,bow_down:BD,bow_hold:BHD,bow_up:BU,bow_angle:BA}=S;const p={y:0,sy:1,nod:0,aLz:2,aRz:-2,aLx:0,aRx:0,aRy:0,lL:0,lR:0,flip:0,bow:0};
  const u=seg(t,HI,HI+.8);p.nod=u>0&&u<1?11*Math.abs(Math.sin(2*Math.PI*u)):0;
  const c=sm(seg(t,JS-.35,JS)),uj=seg(t,JS,JE),l=seg(t,JE,JE+.4),zu=sm(seg(t,JS-.02,JS+.25));
  if(t<JS)p.sy=1-.14*c;else if(t<JE){p.sy=.86+.14*sm(seg(t,JS,JS+.15))+.07*Math.sin(Math.PI*uj);p.y=JH*4*uj*(1-uj)}else p.sy=1-.16*Math.sin(Math.PI*l)*(1-.3*l);
@@ -70,6 +71,15 @@ function pose(t){const{hi_start:HI,jump_start:JS,jump_end:JE,jump_height:JH,wave
  const tk=uj>0&&uj<1?Math.pow(Math.sin(Math.PI*uj),.7):0;p.lL=-28*tk;p.lR=12*tk;
  const wv=sm(seg(t,WS,WS+.35))*(1-sm(seg(t,WE,WE+.35)));
  p.aRz+=-((142+24*Math.sin(2*Math.PI*2*(t-WS-.35))*sm(seg(t,WS+.35,WS+.55)))-2)*wv;p.aRx+=-8*wv;
+ // backflip (backwards, in place): crouch -> launch -> tuck -> open up -> land
+ const fx=seg(t,BS,BE),fc=sm(seg(t,BS-.35,BS)),fl=seg(t,BE,BE+.4);let sy2;
+ if(t<BS)sy2=1-.14*fc;else if(t<BE){sy2=.86+.14*sm(seg(t,BS,BS+.15))+.05*Math.sin(Math.PI*fx);p.y+=BH*4*fx*(1-fx);p.flip=-360*(.3*sm(fx)+.7*fx)}else{sy2=1-.16*Math.sin(Math.PI*fl)*(1-.3*fl);p.flip=-360}
+ p.sy*=sy2;
+ const arm=kf(t,[[BS-.35,0],[BS-.02,30],[BS+.2,-150],[BS+.42,-65],[BE-.2,-65],[BE+.1,0]]);p.aLx+=arm;p.aRx+=arm;
+ const ft=sm(seg(t,BS+.12,BS+.38))*(1-sm(seg(t,BE-.25,BE-.02)));p.lL+=-75*ft;p.lR+=-75*ft;
+ // knight bow: right fist across the chest, left hand behind the back, bend at the waist
+ const bw=sm(seg(t,BW,BW+BD))*(1-sm(seg(t,BW+BD+BHD,BW+BD+BHD+BU)));
+ p.bow=BA*bw;p.nod+=12*bw;p.aRx+=-82*bw;p.aRy=68*bw;p.aLx+=12*bw;p.aLz-=8*bw;
  p.sy*=1+.004*Math.sin(2*Math.PI*t/2.6);p.sx=1/Math.sqrt(p.sy);return p}
 
 const tex=f=>new Promise((ok,no)=>{new THREE.TextureLoader().load(URL.createObjectURL(f),t=>{t.magFilter=t.minFilter=THREE.NearestFilter;t.generateMipmaps=false;ok(t)},undefined,no)});
@@ -120,12 +130,15 @@ async function build(vert,w,h){
  const bd=bb('Body'),half=bd?(bd.max.x-bd.min.x)/2:.25,V=(x,y,z)=>new THREE.Vector3(x,y,z),pv={Body:V(0,.75,0),Head:bd?V(mid(bd.min.x,bd.max.x),bd.max.y,mid(bd.min.z,bd.max.z)):V(0,1.4375,0)};
  ['LeftArm','RightArm'].forEach(p=>{const q=bb(p),s=p[0]=='L'?1:-1;pv[p]=q?V(s*(half+.0625),q.max.y-.125,mid(q.min.z,q.max.z)):V(s*.3125,1.3125,0)});
  ['LeftLeg','RightLeg'].forEach(p=>{const q=bb(p),s=p[0]=='L'?1:-1;pv[p]=q?V(mid(q.min.x,q.max.x),q.max.y,mid(q.min.z,q.max.z)):V(s*.125,.75,0)});
- const parts={};for(const p in pv){const g=new THREE.Group();g.position.copy(pv[p]);rig.add(g);parts[p]=g}
+ const fg1=new THREE.Group(),fg2=new THREE.Group(),sq=new THREE.Group(),waist=new THREE.Group();
+ fg1.position.set(0,1,0);fg2.position.set(0,-1,0);rig.add(fg1);fg1.add(fg2);fg2.add(sq); // fg1 = backflip around body centre, sq = squash & stretch
+ waist.position.copy(pv.Body);sq.add(waist); // waist = bow (bend), legs stay outside it
+ const parts={};for(const p in pv){const g=new THREE.Group(),upper=!/Leg/.test(p);g.position.copy(upper?pv[p].clone().sub(pv.Body):pv[p]);(upper?waist:sq).add(g);parts[p]=g}
  rig.updateMatrixWorld(true);
  info.forEach(i=>{parts[i.part].attach(i.m);const mt=Array.isArray(i.m.material)?i.m.material[0]:i.m.material,mp=mt.map;
   if(mp){mp.magFilter=mp.minFilter=THREE.NearestFilter;mp.generateMipmaps=false}
   i.m.material=new THREE.MeshLambertMaterial({map:mp,color:mt.color,alphaTest:.5,side:THREE.DoubleSide});i.m.castShadow=true});
- parts.LeftArm.rotation.order=parts.RightArm.rotation.order='ZYX';
+ parts.LeftArm.rotation.order='ZYX';parts.RightArm.rotation.order='YZX';
  const camera=new THREE.PerspectiveCamera(S.fov||(vert?52:36),w/h,.5,100);sc.add(camera);
  const A=S.camera_start||(vert?[3,1.9,6.8]:[3.7,1.95,7.6]),B=S.camera_end||(vert?[1.6,1.45,4.7]:[1.9,1.5,5.3]),DU=S.duration;
  const rt=new THREE.WebGLMultisampleRenderTarget(w,h,{stencilBuffer:true}),pu={tex:{value:rt.texture},px:{value:new THREE.Vector2(1/w,1/h)},hh:{value:h},br:{value:S.brightness},sat:{value:S.saturation},warm:{value:S.warmth},bloom:{value:S.bloom},vig:{value:S.vignette},fade:{value:1}};
@@ -156,8 +169,8 @@ void main(){vec3 c=texture2D(tex,vUv).rgb;
  const run=(m,t)=>{quad.material=m;renderer.setRenderTarget(t);renderer.render(pass,pc)},
   blur=(src,tmp,dst,st)=>{blU.tex.value=src.texture;blU.dir.value.set(st/src.width,0);run(mBlur,tmp);blU.tex.value=tmp.texture;blU.dir.value.set(0,st/src.height);run(mBlur,dst)};
  const bloomPasses=()=>{run(mBright,rA);blur(rA,rT1,rB1,2.5);run(mDown,rC);blur(rC,rT2,rB2,1.75)};
- const step=t=>{const p=pose(t),k=sm(t/(DU-.2));rig.position.y=p.y;rig.rotation.y=12*D;rig.scale.set(p.sx,p.sy,p.sx);
-  parts.Head.rotation.x=p.nod*D;parts.LeftArm.rotation.set(p.aLx*D,0,p.aLz*D);parts.RightArm.rotation.set(p.aRx*D,0,p.aRz*D);parts.LeftLeg.rotation.x=p.lL*D;parts.RightLeg.rotation.x=p.lR*D;
+ const step=t=>{const p=pose(t),k=sm(t/(DU-.2));rig.position.y=p.y;rig.rotation.y=12*D;fg1.rotation.x=p.flip*D;sq.scale.set(p.sx,p.sy,p.sx);waist.rotation.x=p.bow*D;
+  parts.Head.rotation.x=p.nod*D;parts.LeftArm.rotation.set(p.aLx*D,0,p.aLz*D);parts.RightArm.rotation.set(p.aRx*D,p.aRy*D,p.aRz*D);parts.LeftLeg.rotation.x=p.lL*D;parts.RightLeg.rotation.x=p.lR*D;
   const up=(S.camera_follow??.35)*p.y;camera.position.set(A[0]*(1-k)+B[0]*k,A[1]*(1-k)+B[1]*k+up,A[2]*(1-k)+B[2]*k);camera.lookAt(0,1.1+up,0);
   pu.fade.value=sm(seg(t,0,.5))*(1-sm(seg(t,DU-1,DU-.2)));
   renderer.setRenderTarget(rt);renderer.render(sc,camera);if(pu.bloom.value>0)bloomPasses();quad.material=mFinal;renderer.setRenderTarget(null);renderer.render(pass,pc)};
