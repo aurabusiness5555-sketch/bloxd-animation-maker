@@ -16,27 +16,30 @@ h1{font-size:22px;margin:0 0 4px}.sub{margin:0 0 14px;opacity:.75}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
 button,#dl{font:inherit;padding:9px 16px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer;text-decoration:none}
 button:disabled{opacity:.4;cursor:not-allowed}#prev{background:transparent;color:var(--acc)}
-#st{min-height:1.4em;margin:6px 0}canvas{width:100%;max-width:720px;height:auto;border-radius:8px;background:#000;display:block;margin:0 auto}
+#st{min-height:1.4em;margin:6px 0}canvas{cursor:pointer;width:100%;max-width:720px;height:auto;border-radius:8px;background:#000;display:block;margin:0 auto}
+.bar{display:flex;gap:10px;align-items:center;margin:10px auto;max-width:720px}#seek{flex:1;accent-color:var(--acc)}#tm{font-variant-numeric:tabular-nums;min-width:92px;text-align:right}#pp{min-width:96px}.sl{display:grid;grid-template-columns:90px 1fr 44px;gap:8px;align-items:center;margin:4px auto;max-width:720px}.sl input{accent-color:var(--acc)}#looks{max-width:720px;margin:8px auto}
 </style></head><body><main>
 <h1>Bloxd animation maker</h1>
 <p class="sub">Step 1: drop your anim.py – the page reads which files it needs and its settings. Step 2: add those files (they stay saved in this browser).</p>
 <div id="pydrop"></div><p id="info"></p><div id="drops"></div>
 <label><input type="checkbox" id="vert"> Vertical (YouTube Shorts 1080×1920)</label>
-<div class="row"><button id="prev" disabled>Preview</button><button id="rec" disabled>Record video</button><a id="dl" hidden>Download video</a></div>
 <p id="st">Drop your anim.py first.</p>
 <canvas id="c" width="1280" height="720"></canvas>
+<div class="bar"><button id="pp" disabled>▶ Play</button><input type="range" id="seek" min="0" max="1000" value="0" disabled><span id="tm">0:00 / 0:08</span></div>
+<div id="looks"></div>
+<div class="row"><button id="rec" disabled>Record video (no sound)</button><a id="dl" hidden>Download video</a></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
-let REQ=[],S={},pyOk=false;
+let REQ=[],S={},S0={},pyOk=false;
 const DEF={duration:8,vertical:false,hi_start:.85,jump_start:2.7,jump_end:3.5,jump_height:1.6,wave_start:3.95,wave_end:6.2,camera_start:null,camera_end:null,fov:null,brightness:1.08,saturation:1.22,warmth:1,bloom:.4,vignette:.1};
 const $=id=>document.getElementById(id),files={},st=m=>$('st').textContent=m;
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('bloxd-anim',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 async function dbSet(k,v){try{(await idb()).transaction('f','readwrite').objectStore('f').put(v,k)}catch(e){}}
 async function dbGet(k){try{const d=await idb();return await new Promise(ok=>{const q=d.transaction('f').objectStore('f').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>ok()})}catch(e){}}
 let built=null;
-function refresh(){const all=pyOk&&REQ.every(r=>files[r[0]]);$('prev').disabled=$('rec').disabled=!all;st(!pyOk?'Drop your anim.py first.':all?'Ready. Press Record video.':'Add the files listed above.')}
+function refresh(){const all=pyOk&&REQ.every(r=>files[r[0]]);['pp','seek','rec'].forEach(i=>$(i).disabled=!all);st(!pyOk?'Drop your anim.py first.':all?'Loading…':'Add the files listed above.');if(all)load()}
 function setFile(k,f,save){files[k]=f;built=null;if(save)dbSet(k,f);const e=$('d_'+k);e.classList.add('ok');e.querySelector('small').textContent='✓ '+(f.name||k);refresh()}
 function mkDrop(host,k,label,ext,onFile){const d=document.createElement('div');d.className='drop';d.id='d_'+k;
  d.innerHTML='<b></b><small>drop file here or click</small><input type="file" hidden>';d.querySelector('b').textContent=label;
@@ -53,7 +56,7 @@ function parsePy(src){const notes=[],mS=src.match(/SETTINGS\s*=\s*json\.loads\(\
   if(reqs.length)notes.push('No REQUIREMENTS list found, so it asks for the files named in the script.')}
  notes.push('This page cannot run Python: it uses the files and settings from your script with its own built-in animation.');
  return{cfg:Object.assign({},DEF,cfg),reqs,notes}}
-function loadPy(src,name){const r=parsePy(src);REQ=r.reqs;S=r.cfg;built=null;pyOk=true;$('vert').checked=!!S.vertical;
+function loadPy(src,name){const r=parsePy(src);REQ=r.reqs;S=r.cfg;S0=Object.assign({},S);built=null;pyOk=true;syncLooks();$('vert').checked=!!S.vertical;
  const e=$('d__py');e.classList.add('ok');e.querySelector('small').textContent='✓ '+name;for(const k in files)delete files[k];buildDrops();
  $('info').textContent=(REQ.length?'This script needs '+REQ.length+' file(s): '+REQ.map(q=>q[1]).join(' · ')+'. ':'This script lists no files (built-in defaults are used). ')+r.notes.join(' ');refresh()}
 mkDrop($('pydrop'),'_py','Your anim.py (any version)','.py',async(f,save)=>{if(save)dbSet('_py',f);loadPy(await f.text(),f.name)});
@@ -89,7 +92,7 @@ function blockChar(){const g=new THREE.Group(),add=(w,h,d,x,y,z,c)=>{const m=new
 async function build(vert,w,h){
  const F={};REQ.forEach(r=>{const q=(r[0]+' '+r[1]+' '+r[2]).toLowerCase(),ro=/glb|gltf/.test(q)?'character':/sky/.test(q)?'sky':/dirt/.test(q)?'dirt':/side/.test(q)?'grass_side':/top|grass/.test(q)?'grass_top':null;if(ro&&files[r[0]])F[ro]=files[r[0]]});
  const sc=new THREE.Scene(),prof=F.sky?skyProfile(await createImageBitmap(F.sky)):[[0,214,255],[110,230,255],[255,255,255]];
- renderer.toneMapping=THREE.LinearToneMapping;renderer.toneMappingExposure=S.brightness/1.08;
+ 
  const last=prof[prof.length-1],fc=last.map((v,i)=>Math.round(v*.9+[255,242,219][i]*.1)),fogCss='rgb('+fc.join(',')+')';
  const bg=document.createElement('canvas');bg.width=2;bg.height=512;const bx=bg.getContext('2d'),hz=(vert?.42:.4)*512;
  for(let y=0;y<512;y++){if(y<hz){const r=prof[Math.min(prof.length-1,Math.floor(y/hz*(prof.length-1)))];bx.fillStyle='rgb('+r.map(Math.round).join(',')+')'}else bx.fillStyle=fogCss;bx.fillRect(0,y,2,1)}
@@ -100,7 +103,7 @@ async function build(vert,w,h){
  for(let x=-30;x<=30;x++)for(let z=-30;z<=30;z++){const hh=Hh(x,z);tops.push([x,hh-.5,z]);const lo=Math.min(hh,Hh(x+1,z),Hh(x-1,z),Hh(x,z+1),Hh(x,z-1));for(let y=lo;y<hh-1;y++)dirts.push([x,y+.5,z])}
  const mk=(mat,list)=>{const m=new THREE.InstancedMesh(box,mat,list.length),o=new THREE.Object3D();list.forEach((p,i)=>{o.position.set(p[0],p[1],p[2]);o.updateMatrix();m.setMatrixAt(i,o.matrix)});m.receiveShadow=true;sc.add(m)};
  mk([mS,mS,mT,mD,mS,mS],tops);if(dirts.length)mk(mD,dirts);
- sc.add(new THREE.AmbientLight(new THREE.Color(.45,.5,.58),1));
+ sc.add(new THREE.AmbientLight(new THREE.Color(.5,.55,.63),1));
  const key=new THREE.DirectionalLight(new THREE.Color(.7+.1*(S.warmth-1),.57,.4-.1*(S.warmth-1)),1);key.position.set(-9,10.5,-6.5);key.castShadow=true;key.shadow.mapSize.set(2048,2048);
  Object.assign(key.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:1,far:40});key.shadow.bias=-.0007;sc.add(key,key.target);
  const fill=new THREE.DirectionalLight(new THREE.Color(.3,.34,.38),1);fill.position.set(3,4,9);sc.add(fill);
@@ -124,38 +127,57 @@ async function build(vert,w,h){
   i.m.material=new THREE.MeshLambertMaterial({map:mp,color:mt.color,alphaTest:.5,side:THREE.DoubleSide});i.m.castShadow=true});
  parts.LeftArm.rotation.order=parts.RightArm.rotation.order='ZYX';
  const camera=new THREE.PerspectiveCamera(S.fov||(vert?52:36),w/h,.1,200);sc.add(camera);
- const fade=new THREE.Mesh(new THREE.PlaneGeometry(10,10),new THREE.MeshBasicMaterial({color:0,transparent:true,depthTest:false,fog:false}));fade.position.z=-.5;fade.renderOrder=999;camera.add(fade);
  const A=S.camera_start||(vert?[3,1.9,6.8]:[3.7,1.95,7.6]),B=S.camera_end||(vert?[1.6,1.45,4.7]:[1.9,1.5,5.3]),DU=S.duration;
+ const rt=new THREE.WebGLMultisampleRenderTarget(w,h),pu={tex:{value:rt.texture},px:{value:new THREE.Vector2(1/w,1/h)},hh:{value:h},br:{value:S.brightness},sat:{value:S.saturation},warm:{value:S.warmth},bloom:{value:S.bloom},vig:{value:S.vignette},fade:{value:1}};
+ const post=new THREE.Scene(),pc=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+ post.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({uniforms:pu,depthTest:false,
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`uniform sampler2D tex;uniform vec2 px;uniform float hh,br,sat,warm,bloom,vig,fade;varying vec2 vUv;
+vec3 bp(vec2 o){vec3 c=texture2D(tex,vUv+o*px).rgb;float l=dot(c,vec3(.299,.587,.114));return c*clamp((l-.7)/.3,0.,1.);}
+void main(){vec3 c=texture2D(tex,vUv).rgb,b1=vec3(0.),b2=vec3(0.);
+ for(int i=0;i<12;i++){float a=float(i)*.5236;vec2 d=vec2(cos(a),sin(a));b1+=bp(d*hh*.018)+bp(d*hh*.036)*.5;b2+=bp(d*hh*.06)+bp(d*hh*.09)*.5;}
+ c+=bloom*(b1+.8*b2)/18.*vec3(1.,.93,.78);
+ float l=dot(c,vec3(.299,.587,.114)),w=clamp(l,0.,1.);
+ vec3 tint=mix(vec3(.95,.99,1.04),vec3(1.05,1.,.94),w);c*=1.+(tint-1.)*warm;c+=.03*vec3(1.,.95,.88);
+ float g=dot(c,vec3(.299,.587,.114));c=g+(c-g)*sat;c=pow(max(c,0.),vec3(.9))*br;
+ float r=length((vUv-.5)*2.);c*=1.-vig*pow(clamp(r-.35,0.,1.),1.5);
+ gl_FragColor=vec4(c*fade,1.);}`})));
  const step=t=>{const p=pose(t),k=sm(t/(DU-.2));rig.position.y=p.y;rig.rotation.y=12*D;rig.scale.set(p.sx,p.sy,p.sx);
   parts.Head.rotation.x=p.nod*D;parts.LeftArm.rotation.set(p.aLx*D,0,p.aLz*D);parts.RightArm.rotation.set(p.aRx*D,0,p.aRz*D);parts.LeftLeg.rotation.x=p.lL*D;parts.RightLeg.rotation.x=p.lR*D;
   camera.position.set(A[0]*(1-k)+B[0]*k,A[1]*(1-k)+B[1]*k,A[2]*(1-k)+B[2]*k);camera.lookAt(0,1.1+.35*p.y,0);
-  fade.material.opacity=1-sm(seg(t,0,.5))*(1-sm(seg(t,DU-1,DU-.2)));renderer.render(sc,camera)};
- return{vert,step}}
+  pu.fade.value=sm(seg(t,0,.5))*(1-sm(seg(t,DU-1,DU-.2)));
+  renderer.setRenderTarget(rt);renderer.render(sc,camera);renderer.setRenderTarget(null);renderer.render(post,pc)};
+ return{vert,step,pu}}
 
-function noise(ac,out,t0,dur,vol,fc){const n=ac.sampleRate*dur|0,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2);
- const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();f.type='lowpass';f.frequency.value=fc;g.gain.value=vol;s.buffer=b;s.connect(f);f.connect(g);g.connect(out);s.start(t0)}
-function blip(ac,out,t0,f0,f1,dur,vol){const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(f0,t0);o.frequency.exponentialRampToValueAtTime(f1,t0+dur);
- g.gain.setValueAtTime(vol,t0);g.gain.exponentialRampToValueAtTime(.0001,t0+dur+.06);o.connect(g);g.connect(out);o.start(t0);o.stop(t0+dur+.08)}
-
-async function run(record){
- let mt='';
- try{$('prev').disabled=$('rec').disabled=true;$('dl').hidden=true;st('Loading your files…');
-  const vert=$('vert').checked,w=vert?1080:1280,h=vert?1920:720;cv.width=w;cv.height=h;renderer.setSize(w,h,false);
-  if(!built||built.vert!==vert)built=await build(vert,w,h);
-  const ac=new AudioContext();await ac.resume();const dest=ac.createMediaStreamDestination(),g=ac.createGain();g.connect(record?dest:ac.destination);
-  let mr,chunks=[];
-  if(record){const stream=cv.captureStream(30);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
-   mt=['video/mp4;codecs=avc1','video/webm;codecs=vp9,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
-   mr=new MediaRecorder(stream,{mimeType:mt,videoBitsPerSecond:12e6});mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);mr.start()}
-  const a0=ac.currentTime+.05;blip(ac,g,a0+S.jump_start,220,740,.26,.5);noise(ac,g,a0+S.jump_start,.2,.25,1500);blip(ac,g,a0+S.jump_end,175,45,.2,.9);noise(ac,g,a0+S.jump_end,.14,.5,900);
+let T=1,playing=false,last=0,busy=false,gen=0;
+const fmt=x=>Math.floor(x/60)+':'+String(Math.floor(x%60)).padStart(2,'0');
+function show(){if(!built)return;built.step(T);$('seek').value=Math.round(T/S.duration*1000);$('tm').textContent=fmt(T)+' / '+fmt(S.duration);$('pp').textContent=playing?'❚❚ Pause':'▶ Play'}
+async function load(){const my=++gen;
+ try{const vert=$('vert').checked,w=vert?1080:1280,h=vert?1920:720;
+  if(!built||built.vert!==vert){playing=false;cv.width=w;cv.height=h;renderer.setSize(w,h,false);const b=await build(vert,w,h);if(my!==gen)return;built=b}
+  T=Math.min(Math.max(T,0),S.duration);show();st('Ready. Press Play, click the video, drag the slider, or Record video.')}
+ catch(e){st('Error: '+(e&&e.message||e))}}
+function frame(now){if(!playing||!built){playing=false;return}T+=(now-last)/1000;last=now;if(T>=S.duration){T=S.duration;playing=false}show();if(playing)requestAnimationFrame(frame)}
+function toggle(){if(!built||busy)return;if(!playing){if(T>=S.duration-.01)T=0;playing=true;last=performance.now();requestAnimationFrame(frame)}else playing=false;show()}
+$('pp').onclick=toggle;cv.onclick=toggle;
+$('seek').oninput=e=>{if(!built||busy)return;T=e.target.value/1000*S.duration;show()};
+$('vert').onchange=()=>{built=null;refresh()};
+addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|BUTTON/.test(e.target.tagName)&&built){e.preventDefault();toggle()}});
+async function record(){
+ if(!built||busy)return;busy=true;playing=false;['pp','seek','rec'].forEach(i=>$(i).disabled=true);$('dl').hidden=true;let mt='',chunks=[];
+ try{const stream=cv.captureStream(30);mt=['video/mp4;codecs=avc1','video/webm;codecs=vp9','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+  const mr=new MediaRecorder(stream,mt?{mimeType:mt,videoBitsPerSecond:12e6}:{videoBitsPerSecond:12e6});mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);mr.start();
   const T0=performance.now();
-  await new Promise(done=>{const tick=()=>{const t=(performance.now()-T0)/1000;built.step(t);
-   if(t<S.duration+.05){requestAnimationFrame(tick);st((record?'Recording… ':'Playing… ')+t.toFixed(1)+' / '+S.duration+' s – keep this tab open')}else done()};tick()});
-  if(mr){await new Promise(r=>{mr.onstop=r;mr.stop()});const ext=mt.includes('mp4')?'mp4':'webm';
-   $('dl').href=URL.createObjectURL(new Blob(chunks,{type:mt||'video/webm'}));$('dl').download='hi_animation.'+ext;$('dl').hidden=false;st('Done. Download the video ('+ext+').')}
-  else st('Preview finished.');
-  setTimeout(()=>ac.close(),500);
- }catch(e){st('Error: '+(e&&e.message||e))}
- refresh()}
-$('prev').onclick=()=>run(false);$('rec').onclick=()=>run(true);
+  await new Promise(done=>{const tick=()=>{const t=(performance.now()-T0)/1000;T=Math.min(t,S.duration);show();if(t<S.duration+.05){requestAnimationFrame(tick);st('Recording… '+t.toFixed(1)+' / '+S.duration+' s – keep this tab open')}else done()};tick()});
+  await new Promise(r=>{mr.onstop=r;mr.stop()});const ext=mt.includes('mp4')?'mp4':'webm';
+  $('dl').href=URL.createObjectURL(new Blob(chunks,{type:mt||'video/webm'}));$('dl').download='hi_animation.'+ext;$('dl').hidden=false;st('Done. Download the video ('+ext+', no sound).');T=1;show()}
+ catch(e){st('Error: '+(e&&e.message||e))}
+ busy=false;['pp','seek','rec'].forEach(i=>$(i).disabled=false)}
+$('rec').onclick=record;
+const LOOKS=[['brightness','br','Brightness',.5,1.8,.01],['saturation','sat','Saturation',0,2,.01],['warmth','warm','Warmth',0,2,.01],['bloom','bloom','Bloom',0,1.5,.01],['vignette','vig','Vignette',0,.6,.01]];
+LOOKS.forEach(([k,u,label,mn,mx,stp])=>{const d=document.createElement('div');d.className='sl';d.innerHTML='<span>'+label+'</span><input type="range" id="l_'+k+'" min="'+mn+'" max="'+mx+'" step="'+stp+'"><span id="v_'+k+'"></span>';$('looks').appendChild(d);
+ $('l_'+k).oninput=e=>{const v=+e.target.value;S[k]=v;$('v_'+k).textContent=v.toFixed(2);if(built){built.pu[u].value=v;if(!busy)show()}}});
+const rs=document.createElement('button');rs.textContent='Reset looks';rs.style.cssText='margin-top:6px;background:transparent;color:var(--acc)';rs.onclick=()=>{Object.assign(S,S0);syncLooks(true)};$('looks').appendChild(rs);
+function syncLooks(apply){LOOKS.forEach(([k,u])=>{const v=S[k]??DEF[k];$('l_'+k).value=v;$('v_'+k).textContent=(+v).toFixed(2);if(apply&&built)built.pu[u].value=v});if(apply&&built&&!busy)show()}
+syncLooks();
 </script></body></html>
