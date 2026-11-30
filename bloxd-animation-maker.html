@@ -63,7 +63,7 @@ mkDrop($('pydrop'),'_py','Your anim.py (any version)','.py',async(f,save)=>{if(s
 
 const cl=x=>Math.max(0,Math.min(1,x)),seg=(t,a,b)=>cl((t-a)/(b-a)),sm=x=>{x=cl(x);return x*x*(3-2*x)},D=Math.PI/180;
 let POSEFN=null;
-const POSE0={y:0,sy:1,sx:1,nod:0,aLz:2,aRz:-2,aLx:0,aRx:0,lL:0,lR:0};
+const POSE0={y:0,sy:1,sx:1,nod:0,aLz:2,aRz:-2,aLx:0,aRx:0,lL:0,lR:0,flip:0,x:0,z:0,spin:0,roll:0,headY:0,cam_orbit:0,cam_zoom:1};
 function pose(t){return Object.assign({},POSE0,POSEFN&&POSEFN(t))}
 
 const CFGP=new Proxy({},{get:(o,k)=>k==='get'?((a,d)=>a in S?S[a]:d):S[k]});
@@ -263,9 +263,9 @@ void main(){vec3 c=texture2D(tex,vUv).rgb,b1=vec3(0.),b2=vec3(0.);
  float g=dot(c,vec3(.299,.587,.114));c=g+(c-g)*sat;c=pow(max(c,0.),vec3(.9))*br;
  float r=length((vUv-.5)*2.);c*=1.-vig*pow(clamp(r-.35,0.,1.),1.5);
  gl_FragColor=vec4(c*fade,1.);}`})));
- const step=t=>{const p=pose(t),k=sm(t/(DU-.2));rig.position.y=p.y;rig.rotation.y=12*D;rig.scale.set(p.sx,p.sy,p.sx);
-  parts.Head.rotation.x=p.nod*D;parts.LeftArm.rotation.set(p.aLx*D,0,p.aLz*D);parts.RightArm.rotation.set(p.aRx*D,0,p.aRz*D);parts.LeftLeg.rotation.x=p.lL*D;parts.RightLeg.rotation.x=p.lR*D;
-  const up=(S.camera_follow??.35)*p.y;camera.position.set(A[0]*(1-k)+B[0]*k,A[1]*(1-k)+B[1]*k+up,A[2]*(1-k)+B[2]*k);camera.lookAt(0,1.1+up,0);
+ const step=t=>{const p=pose(t),k=sm(t/(DU-.2));rig.matrixAutoUpdate=false;{const M4=THREE.Matrix4,fc=.95;rig.matrix.copy(new M4().makeTranslation(p.x||0,p.y,p.z||0).multiply(new M4().makeRotationY((12+(p.spin||0))*D)).multiply(new M4().makeTranslation(0,fc,0)).multiply(new M4().makeRotationZ((p.roll||0)*D)).multiply(new M4().makeRotationX((p.flip||0)*D)).multiply(new M4().makeTranslation(0,-fc,0)).multiply(new M4().makeScale(p.sx,p.sy,p.sx)));rig.matrixWorldNeedsUpdate=true}
+  parts.Head.rotation.set(p.nod*D,(p.headY||0)*D,0,'YXZ');parts.LeftArm.rotation.set(p.aLx*D,0,p.aLz*D);parts.RightArm.rotation.set(p.aRx*D,0,p.aRz*D);parts.LeftLeg.rotation.x=p.lL*D;parts.RightLeg.rotation.x=p.lR*D;
+  const up=(S.camera_follow??.35)*p.y,tr=S.camera_track??.5,sx=tr*(p.x||0),sz=tr*(p.z||0),oc=Math.cos((p.cam_orbit||0)*D),os=Math.sin((p.cam_orbit||0)*D),zm=p.cam_zoom??1,rx=A[0]*(1-k)+B[0]*k,ry=A[1]*(1-k)+B[1]*k-1.1,rz=A[2]*(1-k)+B[2]*k;camera.position.set((oc*rx+os*rz)*zm+sx,ry*zm+1.1+up,(-os*rx+oc*rz)*zm+sz);camera.lookAt(sx,1.1+up,sz);
   pu.fade.value=sm(seg(t,0,.5))*(1-sm(seg(t,DU-1,DU-.2)));
   renderer.setRenderTarget(rt);renderer.render(sc,camera);renderer.setRenderTarget(null);renderer.render(post,pc)};
  return{vert,step,pu}}
