@@ -33,7 +33,7 @@ button:disabled{opacity:.4;cursor:not-allowed}#prev{background:transparent;color
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 let REQ=[],S={},S0={},pyOk=false;
-const DEF={duration:8,vertical:false,hi_start:.85,jump_start:2.7,jump_end:3.5,jump_height:1.6,wave_start:3.95,wave_end:6.2,camera_start:null,camera_end:null,fov:null,brightness:1.08,saturation:1.22,warmth:1,bloom:.4,vignette:.1};
+const DEF={duration:8,vertical:false,hi_start:.85,jump_start:2.7,jump_end:3.5,jump_height:1.6,wave_start:3.95,wave_end:6.2,camera_start:null,camera_end:null,fov:null,camera_follow:.35,brightness:1.08,saturation:1.22,warmth:1,bloom:.4,vignette:.1};
 const $=id=>document.getElementById(id),files={},st=m=>$('st').textContent=m;
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('bloxd-anim',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 async function dbSet(k,v){try{(await idb()).transaction('f','readwrite').objectStore('f').put(v,k)}catch(e){}}
@@ -126,27 +126,41 @@ async function build(vert,w,h){
   if(mp){mp.magFilter=mp.minFilter=THREE.NearestFilter;mp.generateMipmaps=false}
   i.m.material=new THREE.MeshLambertMaterial({map:mp,color:mt.color,alphaTest:.5,side:THREE.DoubleSide});i.m.castShadow=true});
  parts.LeftArm.rotation.order=parts.RightArm.rotation.order='ZYX';
- const camera=new THREE.PerspectiveCamera(S.fov||(vert?52:36),w/h,.1,200);sc.add(camera);
+ const camera=new THREE.PerspectiveCamera(S.fov||(vert?52:36),w/h,.5,100);sc.add(camera);
  const A=S.camera_start||(vert?[3,1.9,6.8]:[3.7,1.95,7.6]),B=S.camera_end||(vert?[1.6,1.45,4.7]:[1.9,1.5,5.3]),DU=S.duration;
- const rt=new THREE.WebGLMultisampleRenderTarget(w,h),pu={tex:{value:rt.texture},px:{value:new THREE.Vector2(1/w,1/h)},hh:{value:h},br:{value:S.brightness},sat:{value:S.saturation},warm:{value:S.warmth},bloom:{value:S.bloom},vig:{value:S.vignette},fade:{value:1}};
- const post=new THREE.Scene(),pc=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
- post.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({uniforms:pu,depthTest:false,
-  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader:`uniform sampler2D tex;uniform vec2 px;uniform float hh,br,sat,warm,bloom,vig,fade;varying vec2 vUv;
-vec3 bp(vec2 o){vec3 c=texture2D(tex,vUv+o*px).rgb;float l=dot(c,vec3(.299,.587,.114));return c*clamp((l-.7)/.3,0.,1.);}
-void main(){vec3 c=texture2D(tex,vUv).rgb,b1=vec3(0.),b2=vec3(0.);
- for(int i=0;i<12;i++){float a=float(i)*.5236;vec2 d=vec2(cos(a),sin(a));b1+=bp(d*hh*.018)+bp(d*hh*.036)*.5;b2+=bp(d*hh*.06)+bp(d*hh*.09)*.5;}
- c+=bloom*(b1+.8*b2)/18.*vec3(1.,.93,.78);
+ const rt=new THREE.WebGLMultisampleRenderTarget(w,h,{stencilBuffer:true}),pu={tex:{value:rt.texture},px:{value:new THREE.Vector2(1/w,1/h)},hh:{value:h},br:{value:S.brightness},sat:{value:S.saturation},warm:{value:S.warmth},bloom:{value:S.bloom},vig:{value:S.vignette},fade:{value:1}};
+ const pc=new THREE.OrthographicCamera(-1,1,1,-1,0,1),pass=new THREE.Scene(),quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2));pass.add(quad);
+ // real bloom: bright-pass -> downsample -> separable gaussian blur (no more ghost copies of the hand)
+ const VS='varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  mkM=(fs,u)=>new THREE.ShaderMaterial({uniforms:u,vertexShader:VS,fragmentShader:fs,depthTest:false,depthWrite:false}),
+  mkRT=k=>new THREE.WebGLRenderTarget(Math.max(2,Math.round(w/k)),Math.max(2,Math.round(h/k)),{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false}),
+  rA=mkRT(4),rT1=mkRT(4),rB1=mkRT(4),rC=mkRT(16),rT2=mkRT(16),rB2=mkRT(16);
+ const brU={tex:{value:rt.texture},px:{value:new THREE.Vector2(1/w,1/h)}},
+  dnU={tex:{value:rA.texture},px:{value:new THREE.Vector2(1/rA.width,1/rA.height)}},
+  blU={tex:{value:null},dir:{value:new THREE.Vector2()}},
+  tap4='uniform sampler2D tex;uniform vec2 px;varying vec2 vUv;',
+  mBright=mkM(tap4+`vec3 bp(vec2 o){vec3 c=texture2D(tex,vUv+o*px).rgb;float l=dot(c,vec3(.299,.587,.114));return c*clamp((l-.7)/.3,0.,1.);}
+void main(){gl_FragColor=vec4((bp(vec2(-1.,-1.))+bp(vec2(1.,-1.))+bp(vec2(-1.,1.))+bp(vec2(1.,1.)))*.25,1.);}`,brU),
+  mDown=mkM(tap4+`void main(){gl_FragColor=vec4((texture2D(tex,vUv+px*vec2(-1.,-1.)).rgb+texture2D(tex,vUv+px*vec2(1.,-1.)).rgb+texture2D(tex,vUv+px*vec2(-1.,1.)).rgb+texture2D(tex,vUv+px*vec2(1.,1.)).rgb)*.25,1.);}`,dnU),
+  mBlur=mkM(`uniform sampler2D tex;uniform vec2 dir;varying vec2 vUv;
+void main(){vec3 s=vec3(0.);float ws=0.;for(int i=-4;i<=4;i++){float f=float(i),wt=exp(-f*f*.125);s+=texture2D(tex,vUv+dir*f).rgb*wt;ws+=wt;}gl_FragColor=vec4(s/ws,1.);}`,blU);
+ pu.b1={value:rB1.texture};pu.b2={value:rB2.texture};
+ const mFinal=mkM(`uniform sampler2D tex,b1,b2;uniform float br,sat,warm,bloom,vig,fade;varying vec2 vUv;
+void main(){vec3 c=texture2D(tex,vUv).rgb;
+ c+=bloom*(texture2D(b1,vUv).rgb+.8*texture2D(b2,vUv).rgb)*vec3(1.,.93,.78);
  float l=dot(c,vec3(.299,.587,.114)),w=clamp(l,0.,1.);
  vec3 tint=mix(vec3(.95,.99,1.04),vec3(1.05,1.,.94),w);c*=1.+(tint-1.)*warm;c+=.03*vec3(1.,.95,.88);
  float g=dot(c,vec3(.299,.587,.114));c=g+(c-g)*sat;c=pow(max(c,0.),vec3(.9))*br;
  float r=length((vUv-.5)*2.);c*=1.-vig*pow(clamp(r-.35,0.,1.),1.5);
- gl_FragColor=vec4(c*fade,1.);}`})));
+ gl_FragColor=vec4(c*fade,1.);}`,pu);
+ const run=(m,t)=>{quad.material=m;renderer.setRenderTarget(t);renderer.render(pass,pc)},
+  blur=(src,tmp,dst,st)=>{blU.tex.value=src.texture;blU.dir.value.set(st/src.width,0);run(mBlur,tmp);blU.tex.value=tmp.texture;blU.dir.value.set(0,st/src.height);run(mBlur,dst)};
+ const bloomPasses=()=>{run(mBright,rA);blur(rA,rT1,rB1,2.5);run(mDown,rC);blur(rC,rT2,rB2,1.75)};
  const step=t=>{const p=pose(t),k=sm(t/(DU-.2));rig.position.y=p.y;rig.rotation.y=12*D;rig.scale.set(p.sx,p.sy,p.sx);
   parts.Head.rotation.x=p.nod*D;parts.LeftArm.rotation.set(p.aLx*D,0,p.aLz*D);parts.RightArm.rotation.set(p.aRx*D,0,p.aRz*D);parts.LeftLeg.rotation.x=p.lL*D;parts.RightLeg.rotation.x=p.lR*D;
-  camera.position.set(A[0]*(1-k)+B[0]*k,A[1]*(1-k)+B[1]*k,A[2]*(1-k)+B[2]*k);camera.lookAt(0,1.1+.35*p.y,0);
+  const up=(S.camera_follow??.35)*p.y;camera.position.set(A[0]*(1-k)+B[0]*k,A[1]*(1-k)+B[1]*k+up,A[2]*(1-k)+B[2]*k);camera.lookAt(0,1.1+up,0);
   pu.fade.value=sm(seg(t,0,.5))*(1-sm(seg(t,DU-1,DU-.2)));
-  renderer.setRenderTarget(rt);renderer.render(sc,camera);renderer.setRenderTarget(null);renderer.render(post,pc)};
+  renderer.setRenderTarget(rt);renderer.render(sc,camera);if(pu.bloom.value>0)bloomPasses();quad.material=mFinal;renderer.setRenderTarget(null);renderer.render(pass,pc)};
  return{vert,step,pu}}
 
 let T=1,playing=false,last=0,busy=false,gen=0;
